@@ -4,6 +4,8 @@ A space-station game for children, made for **NASA Space Apps Challenge 2026** (
 
 **▶ [Play it in your browser](https://me-lilish.github.io/_nebula_/)**
 
+🎬 [Watch the demo video](media/game-demo.mp4)
+
 ## Features
 - 19 stations, 17 station mini-games and 6 outdoor jobs on the Moon
 - English and **Arabic** (right-to-left layout), English read-aloud for young players
@@ -21,3 +23,14 @@ I assembled the team (Algeria + Bahrain) in under a week, led it during the hack
 - LÖVE 11: `love .` in this folder
 - Tests: `lua5.1 tests/run_all.lua`
 - Web build: `python tools/build_web.py`
+
+## Project structure
+| Path | What |
+|---|---|
+| `main.lua`, `conf.lua` | Game entry point and LÖVE settings (must stay in the root) |
+| `src/` | Game code: stations, systems (air, dust, radiation, crew), mini-game puzzles, rendering, UI, Arabic/English text |
+| `assets/` | Images, sounds and fonts |
+| `tests/` | Automated tests (`lua5.1 tests/run_all.lua`) |
+| `tools/` | Python scripts that build the assets and the web version |
+| `media/` | Demo video and the QR code that opens the browser version |
+
