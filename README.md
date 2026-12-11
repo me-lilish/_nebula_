@@ -1,6 +1,6 @@
 # Junior Astronaut Mission
 
-*by Team Nebula*
+*by Team \_nebula\_*
 
 A space-station game for children, made for **NASA Space Apps Challenge 2026** (Boumerdès, Algeria). You help Vulcan, a young astronaut, keep a Moon station alive: fix life support, air, dust and radiation systems through kid-friendly mini-games, learn a real space fact after each one, and survive the storm finale.
 
@@ -19,7 +19,7 @@ A space-station game for children, made for **NASA Space Apps Challenge 2026** (
 We played the game with school classes of different ages. Younger children understood and navigated it fastest, while high-school students and older players were less engaged, so we focused the design on children up to high-school age.
 
 ## Team & how it was made
-Our team is called **Nebula**, which is where this repository's name comes from.
+Our team is called **\_nebula\_**, which is where this repository's name comes from.
 
 I assembled the team (Algeria + Bahrain) in under a week, led it during the hackathon and built the game with AI-assisted coding, based on my teammates' research. Character art uses LÖVE2D; some hackathon-time art was AI-generated and is being replaced with original artwork by our designer.
 
