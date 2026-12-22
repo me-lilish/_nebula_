@@ -2,16 +2,21 @@
   Audio manager
   =============
   Three channels, each with its own volume:
-    music   : 3 looping layers that cross-fade with the mission state
-                ambient  - normal operation
+    music   : looping tracks that cross-fade with what is happening
+                menu     - main menu and MISSION COMPLETE
+                ambient  - normal life in the station
+                moon     - outside on the Moon
+                puzzle   - during a mini-game
                 tension  - power < 70 %, air quality < 50 %, waste >= 50 %,
                            or any system in danger
                 crisis   - radiation warning / storm, or anything critical
+              (made by tools/build_music.py; softer for a moment when a
+              reward sound plays)
     ambient : machine loops placed in the world (air, water, power, hopper,
               storm siren); louder near the machine, "broken" variants when
               that system is failing
     sfx     : footsteps (metal deck / rubber mats / lunar regolith) and UI
-              blips (success, problem, level unlocked, airlock door)
+              sounds, each action its own (tools/build_audio.py)
 
   Sounds are loaded by NAME from assets/audio/<name>.ogg or .wav, so real or
   AI-generated recordings can replace the synthesised ones (tools/build_audio.py)
@@ -25,11 +30,17 @@ local Map = require("src.station_map")
 local Audio = {}
 Audio.__index = Audio
 
-Audio.VOLUME = { music = 0.5, ambient = 0.55, sfx = 0.8 }
-Audio.FADE_SECONDS = 0.6         -- music cross-fade time
+Audio.VOLUME = { music = 0.8, ambient = 0.4, sfx = 0.8 }
+Audio.FADE_SECONDS = 1.0         -- music cross-fade time
 Audio.STEP_VOLUME = { metal = 0.32, rubber = 0.45, regolith = 0.5 }
 Audio.HEAR_RADIUS = 650          -- machines are silent beyond this distance
-Audio.MUSIC = { ambient = "music_ambient", tension = "music_tension", crisis = "music_crisis" }
+Audio.MUSIC = { menu = "music_menu", ambient = "music_ambient", moon = "music_moon", puzzle = "music_puzzle",
+  tension = "music_tension", crisis = "music_crisis" }
+Audio.SFX = { "ok", "error", "unlock", "door", "click", "hover", "win", "cheer", "lose", "good", "oops", "sticker", "rock",
+  "jump", "land", "tablet", "tap", "time", "alert" }
+-- reward sounds: the music steps back for this many seconds
+Audio.DUCK = { sfx_win = 3.2, sfx_cheer = 1.3, sfx_sticker = 1.1, sfx_unlock = 1.2, sfx_alert = 1.0, sfx_lose = 1.0 }
+Audio.DUCK_LEVEL = 0.35
 
 ------------------------------------------------------------------------------
 -- Pure decisions
@@ -50,15 +61,18 @@ function Audio.isFootContact(phase) return phase == 0 or phase == 2 end
 
 local function isBad(status) return status == "danger" or status == "critical" end
 
--- "ambient" | "tension" | "crisis"
+-- "ambient" | "tension" | "crisis"; with the room also "menu" | "moon" | "puzzle"
 function Audio.musicState(ls, room)
-  if ls.missionFailed or (room and room.missionComplete) then return "ambient" end
+  if room and room.missionComplete then return "menu" end
+  if ls.missionFailed then return "ambient" end
   if ls.radiation.phase ~= "clear" or ls:isAnyCritical() then return "crisis" end
   if ls.battery < 70 or ls.air.airQuality < 50 or ls.sealedWaste >= 50 or ls.urine >= 50
       or isBad(ls.air.airStatus) or isBad(ls.waterStatus) or isBad(ls.powerStatus)
       or isBad(ls.dust.cabinStatus) or isBad(ls.human.healthStatus) then
     return "tension"
   end
+  if room and room.puzzles and room.puzzles:isOpen() then return "puzzle" end
+  if room and room.outside then return "moon" end
   return "ambient"
 end
 
@@ -128,7 +142,8 @@ function Audio.new()
   self.muted = false
   self.state = "ambient"
   self.music, self.loops, self.sfx = {}, {}, {}
-  self.musicGain = { ambient = 0, tension = 0, crisis = 0 }
+  self.musicGain, self.duckTime, self.duckGain = {}, 0, 1
+  for state in pairs(Audio.MUSIC) do self.musicGain[state] = 0 end
   self.loopGain = {}
   self.lastPhase = nil
   self.lastX, self.lastY = nil, nil
@@ -162,7 +177,7 @@ end
 function Audio:_load()
   for state, name in pairs(Audio.MUSIC) do
     local s = source(name, "stream")
-    if s then s:setLooping(true); s:setVolume(0); s:play(); self.music[state] = s end
+    if s then s:setLooping(true); s:setVolume(0); self.music[state] = s end -- (starts when it is needed)
   end
   for _, e in ipairs(Audio.EMITTERS) do
     for _, name in ipairs({ e.sound, e.brokenSound }) do
@@ -172,7 +187,8 @@ function Audio:_load()
       end
     end
   end
-  local names = { "sfx_ok", "sfx_error", "sfx_unlock", "sfx_door", "sfx_click", "sfx_hover", "sfx_win" }
+  local names = {}
+  for _, n in ipairs(Audio.SFX) do names[#names + 1] = "sfx_" .. n end
   for _, surface in ipairs({ "metal", "rubber", "regolith" }) do
     for i = 1, 3 do names[#names + 1] = "step_" .. surface .. i end
   end
@@ -192,6 +208,13 @@ function Audio:play(name, volume, pitch)
   c:setVolume((volume or 1) * Audio.VOLUME.sfx)
   c:setPitch(pitch or 1)
   c:play()
+  if Audio.DUCK[name] then self.duckTime = math.max(self.duckTime, Audio.DUCK[name]) end
+end
+
+-- a queued sound can carry a pitch: "sfx_good@1.25"
+function Audio.parse(entry)
+  local name, pitch = entry:match("^(.-)@([%d%.]+)$")
+  return name or entry, tonumber(pitch)
 end
 
 local function approach(current, target, rate)
@@ -199,13 +222,19 @@ local function approach(current, target, rate)
   return math.max(target, current - rate)
 end
 
--- Music only (menu)
-function Audio:updateMusic(dt, state)
+-- Music only (menu, pause). level: 0..1, softer while the game is paused
+function Audio:updateMusic(dt, state, level)
   self.state = state
   local rate = dt / Audio.FADE_SECONDS
+  self.duckTime = math.max(0, self.duckTime - dt)
+  local want = (level or 1) * (self.duckTime > 0 and Audio.DUCK_LEVEL or 1)
+  self.duckGain = approach(self.duckGain, want, dt * (want < self.duckGain and 5 or 1.2))
   for st, s in pairs(self.music) do
     self.musicGain[st] = approach(self.musicGain[st], st == state and 1 or 0, rate)
-    s:setVolume(self.muted and 0 or self.musicGain[st] * Audio.VOLUME.music)
+    local g = self.musicGain[st]
+    -- only what can be heard is played (six tracks at once would tire a phone)
+    if g > 0 and not s:isPlaying() then s:play() elseif g <= 0 and s:isPlaying() then s:pause() end
+    s:setVolume(self.muted and 0 or g * g * (3 - 2 * g) * self.duckGain * Audio.VOLUME.music)
   end
 end
 
@@ -257,7 +286,10 @@ function Audio:update(dt, room)
   end
   self.lastX, self.lastY = v.x, v.y
   -- UI / event sounds queued by the room
-  for _, name in ipairs(room.sounds or {}) do self:play(name) end
+  for _, entry in ipairs(room.sounds or {}) do
+    local name, pitch = Audio.parse(entry)
+    self:play(name, 1, pitch or (name == "sfx_tap" and 0.95 + love.math.random() * 0.1 or 1))
+  end
   room.sounds = {}
 end
 

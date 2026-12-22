@@ -38,8 +38,8 @@ KEYSTORE = os.environ.get("NEBULA_KEYSTORE", os.path.join(TOOLS, "nebula-test.jk
 
 APP_ID = "com.nebula.juniorastronaut"
 APP_NAME = "Junior Astronaut"
-VERSION_NAME = "1.0"
-VERSION_CODE = "1"
+VERSION_NAME = "1.1"
+VERSION_CODE = "2"
 INCLUDE = ["main.lua", "conf.lua", "src", "assets"]
 # permissions LOVE asks for that this game never uses (a children's game:
 # no internet, no microphone, no bluetooth, no shared storage)

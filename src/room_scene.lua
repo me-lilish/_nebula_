@@ -653,7 +653,7 @@ function Room:_moveClockOn()
   end
   self.skip = { from = from, to = self:dayHour(), t = 0 }
   self:_refreshGuide()
-  self:_sound("sfx_unlock")
+  self:_sound("sfx_time")
 end
 
 -- Not the right time of day for this? Returns a friendly reason, or nil.
@@ -834,7 +834,7 @@ function Room:_checkAutoTasks()
     o.event.apply(self.ls)
     self.ls:_afterAction()
     self.ls:_event(o.event.news)
-    self:_sound("sfx_error")
+    self:_sound("sfx_alert")
   elseif not (o and o.event) then self.surpriseOn = nil end
   -- free play storm day: the warning starts with the job
   if o and o.id == "regolith" and self.mission.freeDay and self.ls.radiation.phase == "clear" and not self.ls.radiationEnabled then
@@ -1058,12 +1058,16 @@ function Room:update(dt)
     local p = self.puzzles.active
     local playing = p.state == "play"
     self.puzzles:update(dt)
-    if (playing or not p.cheered) and p.state == "won" then p.cheered = true; self:_sound("sfx_win") end
+    if p.state == "play" then self:_puzzleSounds(p) end
+    if (playing or not p.cheered) and p.state == "won" then p.cheered = true; self:_sound("sfx_cheer") end
     if self.fx then self.fx:update(dt) end
     return
   end
   local v = self.vulcan
-  if v:updateJump(dt) and self.outside then self:_effect("dust", v.x, v.y + v.radius - 4, 12) end
+  if v:updateJump(dt) and self.outside then
+    self:_effect("dust", v.x, v.y + v.radius - 4, 12)
+    self:_sound("sfx_land")
+  end
   self:_updateStickerCard(dt)
   -- MISSION COMPLETE: the station is frozen (nothing can go wrong after the
   -- win); only the celebration runs
@@ -1201,6 +1205,17 @@ function Room:update(dt)
 end
 
 -- (sx, sy) are SCREEN coordinates. Returns the station clicked (or nil).
+-- A step forward in a mini-game chimes, a little higher each time; a mistake
+-- gets a soft "oops". (Things that fill up slowly stay quiet.)
+function Room:_puzzleSounds(p)
+  local done, wrong = p:progress() or 0, (p.mistakes or 0) + (p.jams or 0) + (p.hits or 0) + (p.misses or 0)
+  local last = p.heard
+  p.heard = { done = done, wrong = wrong }
+  if not last then return end
+  if wrong > last.wrong then self:_sound("sfx_oops")
+  elseif done - last.done > 0.045 then self:_sound(string.format("sfx_good@%.2f", 0.9 + 0.5 * math.min(1, done))) end
+end
+
 -- Counts something towards a sticker; a full one pops up
 function Room:_sticker(id)
   if not self.campaign then return end
@@ -1220,7 +1235,7 @@ Room.STICKER_SECONDS = 4
 function Room:_updateStickerCard(dt)
   local c = self.stickerCards[1]
   if not c or self.skip or self.unlockCard then return end
-  if c.t == 0 then self:_sound("sfx_win") end
+  if c.t == 0 then self:_sound("sfx_sticker") end
   c.t = c.t + dt
   if c.t > Room.STICKER_SECONDS then table.remove(self.stickerCards, 1) end
 end
@@ -1230,7 +1245,7 @@ function Room:jump()
   local v = self.vulcan
   if self:isOver() or self.human.isSleeping or self.missionComplete then return false end
   if not v:jump(self.outside and v.JUMP_OUTSIDE or v.JUMP_INSIDE) then return false end
-  self:_sound("sfx_hover")
+  self:_sound("sfx_jump")
   if self.outside then
     self:_sticker("jump")
     if not self.jumpFact then
@@ -1251,7 +1266,7 @@ function Room:_findRocks()
       self:say(string.format("%s! ", r.name) .. r.fact)
       self:_effect("spark", r.x, r.y - 10, 20, { 1, 0.85, 0.3, 1 })
       self:_label(string.format("Rock %d / %d", self:rockCount(), #MoonRocks), r.x, r.y - 60, { 1, 0.85, 0.3, 1 })
-      self:_sound("sfx_unlock")
+      self:_sound("sfx_rock")
       if self.onProgress then self.onProgress("rock", i) end
       self:_sticker("rock")
       return
@@ -1348,7 +1363,7 @@ function Room:_startPuzzle(m)
       self.vulcan:jump(self.vulcan.JUMP_INSIDE) -- hooray!
     elseif not cancelled then
       self:say("Not quite! Have another go.")
-      self:_sound("sfx_error")
+      self:_sound("sfx_lose")
     end
   end)
   -- the brush, sponge or cutter starts at the mouse, not in the screen corner
@@ -1369,7 +1384,7 @@ function Room:mousepressed(sx, sy, button)
   if self.puzzles:isOpen() then
     local before = self.puzzles.active
     self.puzzles:mousepressed(ux, uy, button)
-    if self.puzzles.active == before and before and before.state == "play" then self:_sound("sfx_hover") end
+    if self.puzzles.active == before and before and before.state == "play" then self:_sound("sfx_tap") end
     return nil
   end
   if button ~= 1 then return nil end
@@ -1454,7 +1469,7 @@ function Room:keypressed(key)
   -- R: try the level again (after a win: a new mission from Level 1)
   if key == "r" then self:retry(); self:_sound("sfx_click") end
   if key == "space" and not self.showTablet then self:jump() end
-  if key == "tab" then self.stickerInfo = nil; self.showTablet = not self.showTablet; self:_sound("sfx_click") end
+  if key == "tab" then self.stickerInfo = nil; self.showTablet = not self.showTablet; self:_sound("sfx_tablet") end
   if key == "e" and not self:isOver() then
     local m = self:_nearestMachine()
     if m then self:clickStation(m) else self:say("Move closer to a machine.") end

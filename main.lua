@@ -215,10 +215,10 @@ function love.update(dt)
   if mode == "menu" then
     local mx, my = toVirtual(love.mouse.getPosition())
     menu:update(dt, mx - Layout.OX, my)
-    audio:updateMusic(dt, "ambient")
+    audio:updateMusic(dt, "menu")
     audio:silenceWorld(dt)
   elseif paused then
-    audio:updateMusic(dt, "ambient")
+    audio:updateMusic(dt, audio.state or "ambient", 0.4)
     audio:silenceWorld(dt)
   else
     room:update(dt)

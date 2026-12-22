@@ -24,6 +24,52 @@ test("music: ambient when healthy, tension on warnings, crisis on storms and cri
   eq(Audio.musicState(ls2), "crisis", "O2 critical")
 end)
 
+test("music follows the place: menu after the win, Moon outside, its own tune in mini-games", function()
+  local r = Room.new({ isDown = function() return false end, campaign = true, puzzles = true })
+  r:reset(3); r.outside = false
+  eq(Audio.musicState(r.ls, r), "ambient")
+  r.outside = true; eq(Audio.musicState(r.ls, r), "moon")
+  r.puzzles:start("pipes", {}, function() end); eq(Audio.musicState(r.ls, r), "puzzle")
+  r.ls:triggerRadiationWarning(); eq(Audio.musicState(r.ls, r), "crisis", "a storm is always heard")
+  r.missionComplete = true; eq(Audio.musicState(r.ls, r), "menu")
+end)
+
+test("every sound the game asks for exists as a file", function()
+  local function exists(n) for _, e in ipairs({ ".ogg", ".wav" }) do local f = io.open("assets/audio/" .. n .. e, "rb"); if f then f:close() return true end end end
+  for _, n in pairs(Audio.MUSIC) do assert(exists(n), n) end
+  local known = {}
+  for _, n in ipairs(Audio.SFX) do known["sfx_" .. n] = true; assert(exists("sfx_" .. n), n) end
+  for n in pairs(Audio.DUCK) do assert(known[n], n) end
+  for _, e in ipairs(Audio.EMITTERS) do assert(exists(e.sound) and (not e.brokenSound or exists(e.brokenSound)), e.id) end
+  for _, f in ipairs({ "main.lua", "src/room_scene.lua", "src/menu_scene.lua" }) do
+    for n in io.open(f):read("*a"):gmatch('"(sfx_%a+)') do assert(known[n], f .. " plays " .. n .. ", which is not loaded") end
+  end
+end)
+
+test("mini-games chime per step (higher and higher), say oops on mistakes, and never chatter", function()
+  eq(Audio.parse("sfx_ok"), "sfx_ok"); eq(select(2, Audio.parse("sfx_good@1.25")), 1.25)
+  local function play(id, act, seconds)
+    local r = Room.new({ isDown = function() return false end, campaign = true, puzzles = true })
+    r:reset(8); math.randomseed(2); r.puzzles:start(id, {}, function() end)
+    local good, oops, last = 0, 0, 0
+    for k = 1, seconds * 60 do
+      r.sounds = {}
+      if act then act(r.puzzles.active, k) end
+      r:update(1 / 60)
+      for _, s in ipairs(r.sounds) do
+        local n, pitch = Audio.parse(s)
+        if n == "sfx_good" then good = good + 1; assert(pitch >= last, "the chimes climb"); last = pitch elseif n == "sfx_oops" then oops = oops + 1 end
+      end
+    end
+    return good, oops
+  end
+  for _, id in ipairs({ "oven", "gasmix", "spectrum", "oscillo", "scrub", "brush", "panels" }) do assert(play(id, nil, 4) <= 1, id .. " chatters") end
+  local good, oops = play("chemmix", function(p, k)
+    if k % 60 == 0 then p:load(p.sequence[#p.loaded + 1]) elseif k == 30 then p:load(p.sequence[1] == "B" and "Y" or "B") end
+  end, 3.5)
+  eq(good, 3); eq(oops, 1)
+end)
+
 test("footstep surfaces: metal deck, rubber mats, lunar regolith", function()
   eq(Audio.surfaceAt(Map.START_X, Map.START_Y), "regolith")
   eq(Audio.surfaceAt(-600, 1200), "regolith")

@@ -1,9 +1,10 @@
 """
-Synthesises the game's audio (music, footsteps, machine loops, alerts).
+Synthesises the game's sound effects (buttons, rewards, footsteps, machines).
+The music is made by tools/build_music.py.
 
     python tools/build_audio.py
 
-Writes assets/audio/*.wav (22050 Hz, 16-bit mono). Everything is generated
+Writes assets/audio/*.wav (32000 Hz, 16-bit mono). Everything is generated
 from maths, so no outside samples or licences are needed. Loops are built
 "circularly" (every frequency fits a whole number of cycles in the loop and
 event tails wrap around), so they repeat without a click.
@@ -18,7 +19,7 @@ import wave
 
 import numpy as np
 
-SR = 22050
+SR = 32000
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "assets", "audio")
 rng = np.random.default_rng(7)
@@ -103,82 +104,6 @@ def tone(f, seconds, attack=0.005, decay=0.2, harmonics=(1.0,)):
     return s * env(len(t), attack, decay)
 
 
-# ---------------------------------------------------------------- music
-def music_ambient():
-    """State A: deep drone, slow pads, wind, soft life-support heartbeat."""
-    L = 16.0
-    t = t_axis(L)
-    x = 0.45 * sine(55, t) + 0.25 * sine(82.5, t) + 0.12 * sine(110, t)
-    x *= 0.8 + 0.2 * sine(1 / 8, t)
-    pad = np.zeros_like(t)
-    for i, m in enumerate([57, 60, 64, 67]):           # A minor 7 pad
-        lfo = 0.5 + 0.5 * sine(1 / 16, t + i * 3)
-        pad += lfo * (sine(note(m), t) + 0.3 * sine(note(m) * 2.01, t))
-    x += 0.10 * pad
-    x += 0.18 * band(noise(len(t)), 150, 700) * (0.6 + 0.4 * sine(1 / 4, t))
-    beat = tone(48, 0.35, 0.004, 0.09) + 0.4 * band(noise(int(SR * 0.35)), 1500, 5000) * env(int(SR * 0.35), 0.001, 0.01)
-    for k in range(int(L / 2)):                        # lub-dub every 2 s
-        place(x, 0.5 * beat, k * 2.0)
-        place(x, 0.32 * beat, k * 2.0 + 0.28)
-    tick = band(noise(int(SR * 0.05)), 2500, 7000) * env(int(SR * 0.05), 0.001, 0.006)
-    for k in range(int(L)):
-        place(x, 0.12 * tick, k + 1.0)
-    return x
-
-
-def music_tension():
-    """State B: pulsing bass, rising arpeggios, soft klaxon undertone."""
-    L = 8.0                                            # 120 bpm, 4 bars of 4/4 at 2 s
-    t = t_axis(L)
-    x = np.zeros_like(t)
-    eighth = 0.25
-    roots = [45, 45, 41, 43]                           # A A F G
-    for k in range(int(L / eighth)):
-        root = roots[(k // 8) % 4]
-        b = tone(note(root - 12), 0.24, 0.004, 0.09, harmonics=(1, 0.6, 0.35, 0.2))
-        place(x, 0.55 * b, k * eighth)
-    arp = [0, 3, 7, 12, 15, 19, 24, 19]
-    for k in range(int(L / 0.125)):
-        root = roots[(k // 16) % 4]
-        a = tone(note(root + 12 + arp[k % 8]), 0.12, 0.002, 0.05, harmonics=(1, 0.3))
-        place(x, 0.16 * a * (0.5 + 0.5 * (k % 16) / 16), k * 0.125)
-    pad = sum(sine(note(m), t) for m in (57, 60, 64)) * (0.5 + 0.5 * sine(1 / 8, t))
-    x += 0.07 * pad
-    klax = np.zeros(int(SR * 0.6))
-    tt = np.arange(len(klax)) / SR
-    klax = np.sign(np.sin(2 * np.pi * 440 * tt)) * 0.3 + np.sin(2 * np.pi * 554 * tt) * 0.7
-    klax = band(np.concatenate([klax, np.zeros(SR // 5)]), 200, 1600) * np.concatenate([env(len(klax), 0.08, 0.25), np.zeros(SR // 5)])
-    place(x, 0.12 * klax, 3.0)
-    place(x, 0.12 * klax, 7.0)
-    return x
-
-
-def music_crisis():
-    """State C: fast beat, relentless synths, sirens and radar beeps."""
-    L = 6.4                                            # 150 bpm: 16 beats
-    t = t_axis(L)
-    x = np.zeros_like(t)
-    beat = 0.4
-    kick = tone(55, 0.3, 0.001, 0.08) * np.exp(-np.arange(int(SR * 0.3)) / SR * 4)
-    kick += tone(110, 0.3, 0.001, 0.02)
-    for k in range(16):
-        place(x, 0.7 * kick, k * beat)
-    hat = band(noise(int(SR * 0.06)), 6000, 10000) * env(int(SR * 0.06), 0.001, 0.012)
-    for k in range(32):
-        place(x, 0.18 * hat, k * beat / 2 + beat / 4)
-    seq = [45, 45, 57, 45, 48, 45, 55, 52]
-    for k in range(64):
-        s = tone(note(seq[k % 8]), 0.09, 0.002, 0.035, harmonics=(1, 0.7, 0.5, 0.3))
-        place(x, 0.22 * s, k * beat / 4)
-    # siren wail (pitch sweeps up and down every 1.6 s)
-    phase = 2 * np.pi * np.cumsum(700 + 220 * np.sin(2 * np.pi * fit(1 / 1.6, t) * t)) / SR
-    x += 0.07 * np.sin(phase)
-    blip = tone(1760, 0.08, 0.001, 0.03)
-    for k in range(4):
-        place(x, 0.25 * blip, k * 1.6 + 0.8)
-    return x
-
-
 # ---------------------------------------------------------------- footsteps
 def _lowpass(x, cutoff):
     return band(np.concatenate([x, np.zeros(len(x))]), 0, cutoff)[: len(x)]
@@ -232,7 +157,7 @@ def loop_air():
     L = 4.0
     t = t_axis(L)
     fan = band(noise(len(t)), 80, 900) * (0.7 + 0.3 * sine(24, t))
-    hiss = band(noise(len(t)), 3000, 9000) * 0.35
+    hiss = band(noise(len(t)), 2000, 5000) * 0.07
     hum = 0.25 * sine(98, t) + 0.1 * sine(196, t)
     return fan + hiss + hum
 
@@ -283,11 +208,11 @@ def loop_power():
     L = 4.0
     t = t_axis(L)
     x = 0.55 * sine(60, t) + 0.35 * sine(120, t) + 0.2 * sine(180, t) + 0.08 * sine(240, t)
-    x += 0.08 * band(noise(len(t)), 2000, 8000)
+    x += 0.02 * band(noise(len(t)), 1500, 5000)
     for _ in range(9):                                 # static crackles
         n = int(SR * rng.uniform(0.02, 0.08))
         c = band(noise(n), 1500, 9000) * env(n, 0.001, 0.015)
-        place(x, 0.9 * c, rng.uniform(0, L))
+        place(x, 0.22 * c, rng.uniform(0, L))
     return x
 
 
@@ -300,69 +225,180 @@ def loop_hopper():
 
 
 def loop_siren():
-    L = 2.0
+    """Storm alarm: a round two-note horn. Clear, but not frightening."""
+    L = 2.4
     t = t_axis(L)
-    hi = (t % 1.0) < 0.5
-    f = np.where(hi, 880.0, 660.0)
-    phase = 2 * np.pi * np.cumsum(f) / SR
-    x = np.sign(np.sin(phase)) * 0.4 + np.sin(phase) * 0.6
-    x = band(x, 300, 3000)
-    x *= 0.75 + 0.25 * sine(2, t)
+    x = np.zeros_like(t)
+    for at, m in ((0.0, 72), (0.6, 67)):
+        n = int(SR * 0.55)
+        tt = np.arange(n) / SR
+        horn = sum(a * np.sin(2 * np.pi * note(m) * k * tt) for k, a in ((1, 1), (2, 0.35), (3, 0.12)))
+        place(x, horn * np.clip(tt / 0.05, 0, 1) * np.clip((0.55 - tt) / 0.12, 0, 1), at)
+        place(x, 0.22 * horn * np.clip(tt / 0.05, 0, 1) * np.clip((0.55 - tt) / 0.12, 0, 1), at + 0.28)
     return x
 
 
 # ---------------------------------------------------------------- one-shots
-def sfx_ok():
-    x = np.concatenate([tone(note(76), 0.09, 0.002, 0.06, (1, 0.3)), tone(note(83), 0.25, 0.002, 0.1, (1, 0.3))])
+def mallet(m, seconds=0.5, v=1.0):
+    """toy xylophone: the family sound of all rewards"""
+    t = np.arange(int(SR * seconds)) / SR
+    f = note(m)
+    x = np.sin(2 * np.pi * f * t) * np.exp(-t / 0.16) + 0.3 * np.sin(2 * np.pi * f * 4 * t) * np.exp(-t / 0.035)
+    return v * x * np.clip(t / 0.002, 0, 1) * np.clip((seconds - t) / 0.02, 0, 1)
+
+
+def glock(m, seconds=0.9, v=1.0):
+    """little bell with a shimmer"""
+    t = np.arange(int(SR * seconds)) / SR
+    f = note(m)
+    x = np.sin(2 * np.pi * f * t) * np.exp(-t / 0.28) + 0.35 * np.sin(2 * np.pi * f * 2.76 * t) * np.exp(-t / 0.1)
+    return v * x * np.clip(t / 0.002, 0, 1) * np.clip((seconds - t) / 0.03, 0, 1)
+
+
+def seq(length, events, echo=0.0):
+    """events: (time, sound); echo = a soft repeat after 0.13 s"""
+    x = np.zeros(int(SR * length))
+    for at, snd in events:
+        place(x, snd, at, wrap=False)
+        if echo:
+            place(x, snd * echo, at + 0.13, wrap=False)
+    x[-int(0.02 * SR):] *= np.linspace(1, 0, int(0.02 * SR))
     return x
 
 
-def sfx_error():
-    n = int(SR * 0.3)
-    tt = np.arange(n) / SR
-    return band(np.sign(np.sin(2 * np.pi * 150 * tt)), 100, 2000) * env(n, 0.005, 0.12)
-
-
-def sfx_unlock():
-    parts = [tone(note(m), 0.16, 0.003, 0.12, (1, 0.4, 0.2)) for m in (72, 76, 79)]
-    parts.append(tone(note(84), 0.8, 0.003, 0.35, (1, 0.4, 0.2)))
-    return np.concatenate(parts)
-
-
-def sfx_win():
-    """MISSION COMPLETE: a short rising fanfare ending on a bright chord."""
-    h = (1, 0.45, 0.25, 0.1)
-    run = [tone(note(m), 0.14, 0.003, 0.1, h) for m in (67, 72, 76, 79)]
-    hold = tone(note(84), 0.5, 0.004, 0.3, h)
-    n = int(SR * 1.6)
-    chord = sum(tone(note(m), 1.6, 0.01, 0.7, h)[:n] for m in (72, 76, 79, 84)) * 0.5
-    return np.concatenate(run + [hold, chord])
+def glide(f0, f1, seconds, curve=1.0, harmonics=(1, 0.2)):
+    t = np.arange(int(SR * seconds)) / SR
+    f = f0 * (f1 / f0) ** ((t / seconds) ** curve)
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    return sum(a * np.sin((k + 1) * ph) for k, a in enumerate(harmonics)), t
 
 
 def sfx_click():
-    """UI button press: a crisp, friendly blip."""
-    a = tone(1320, 0.05, 0.001, 0.012, (1, 0.25))
-    b = tone(1980, 0.09, 0.001, 0.03, (1, 0.2))
-    return np.concatenate([a, b]) + 0.0
+    """button: a soft bubble pop"""
+    x, t = glide(520, 980, 0.07)
+    return x * np.clip(t / 0.003, 0, 1) * np.exp(-t / 0.022)
 
 
 def sfx_hover():
-    """Mouse over a button: a tiny soft tick."""
-    return tone(1100, 0.05, 0.001, 0.01)
+    x, t = glide(900, 1050, 0.035)
+    return x * np.sin(np.pi * t / t[-1])
+
+
+def sfx_tap():
+    """touching something in a mini-game: a small wooden tick"""
+    return mallet(84, 0.09) * np.exp(-np.arange(int(SR * 0.09)) / SR / 0.03)
+
+
+def sfx_ok():
+    return seq(0.6, [(0, mallet(76)), (0.09, mallet(83))], 0.25)
+
+
+def sfx_good():
+    """one step further in a mini-game (the game plays it higher each time)"""
+    return seq(0.42, [(0, mallet(72, 0.35)), (0.06, mallet(79, 0.35))])
+
+
+def sfx_oops():
+    """a small mistake: two soft wooden notes, never a harsh buzzer"""
+    return seq(0.45, [(0, mallet(64, 0.3)), (0.11, mallet(60, 0.33))])
+
+
+def sfx_error():
+    """not now / not possible: a friendly 'nuh-uh'"""
+    x, t = glide(262, 220, 0.11, 1, (1, 0.4, 0.15))
+    y, u = glide(220, 175, 0.16, 1, (1, 0.4, 0.15))
+    return seq(0.36, [(0, x * np.sin(np.pi * t / t[-1]) ** 0.6), (0.15, y * np.sin(np.pi * u / u[-1]) ** 0.6)])
+
+
+def sfx_lose():
+    """try again: a cartoon 'aww' that slides down and ends on a hopeful note"""
+    x, t = glide(note(67), note(60), 0.5, 1.6, (1, 0.35, 0.12))
+    return seq(1.25, [(0, 0.8 * x * np.clip(t / 0.03, 0, 1) * np.clip((0.5 - t) / 0.1, 0, 1)), (0.6, mallet(67, 0.4, 0.7)), (0.74, mallet(72, 0.5, 0.8))])
+
+
+def sfx_cheer():
+    """mini-game won: a quick run up and a sparkling chord"""
+    ev = [(k * 0.075, mallet(m, 0.4)) for k, m in enumerate((72, 76, 79, 84))]
+    ev += [(0.32, glock(m, 1.1, 0.5)) for m in (84, 88, 91)] + [(0.45 + k * 0.05, glock(m, 0.5, 0.16)) for k, m in enumerate((96, 100, 103, 108))]
+    return seq(1.6, ev, 0.2)
+
+
+def sfx_win():
+    """MISSION COMPLETE: the first bars of the Space Mission theme"""
+    b = 0.24
+    ev = []
+    for at, m, v in ((0, 76, 1), (1, 79, 1), (1.5, 76, 0.8), (2, 72, 1), (3, 74, 1), (4, 79, 1), (5, 83, 1), (6, 84, 1.2)):
+        ev += [(at * b, mallet(m, 0.6, v)), (at * b, glock(m + 12, 0.7, 0.25 * v)), (at * b, tone(note(m - 12), 0.35, 0.01, 0.16, (1, 0.5, 0.25)) * 0.35)]
+    ev += [(6 * b, glock(m, 1.6, 0.4)) for m in (72, 76, 79, 88)] + [(6.5 * b + k * 0.06, glock(m, 0.6, 0.16)) for k, m in enumerate((96, 100, 103, 108, 112))]
+    return seq(3.4, ev, 0.2)
+
+
+def sfx_unlock():
+    """a new day / a new room"""
+    return seq(1.5, [(0, glock(67, 0.8, 0.7)), (0.13, glock(72, 0.8, 0.8)), (0.26, glock(76, 0.8, 0.9)), (0.42, glock(79, 1.0)), (0.42, glock(84, 1.0, 0.6))], 0.3)
+
+
+def sfx_sticker():
+    """a new sticker: 'pop' and stardust"""
+    pop, t = glide(300, 1200, 0.09)
+    ev = [(0, 0.7 * pop * np.exp(-t / 0.03))] + [(0.1 + k * 0.055, glock(m, 0.7, 0.6)) for k, m in enumerate((79, 84, 88, 91, 96))]
+    return seq(1.3, ev, 0.3)
+
+
+def sfx_rock():
+    """found a Moon rock: a stony knock, then a glint"""
+    n = int(SR * 0.05)
+    knock = band(noise(n), 700, 2600) * env(n, 0.001, 0.012)
+    return seq(1.0, [(0, 0.7 * norm(knock, 1)), (0.03, 0.5 * mallet(62, 0.15)), (0.1, glock(83, 0.6, 0.7)), (0.2, glock(88, 0.8, 0.8))], 0.25)
+
+
+def sfx_jump():
+    """a slow Moon jump: a rubbery upward swoop"""
+    x, t = glide(210, 640, 0.42, 0.7, (1, 0.25, 0.08))
+    air = band(noise(len(t)), 500, 2500) * 0.12
+    return (x + air) * np.clip(t / 0.02, 0, 1) * np.exp(-t / 0.17)
+
+
+def sfx_land():
+    """boots in Moon dust"""
+    n = int(SR * 0.3)
+    tt = np.arange(n) / SR
+    return 0.9 * np.sin(2 * np.pi * (70 + 40 * np.exp(-tt / 0.03)) * tt) * env(n, 0.003, 0.06) + 0.9 * band(noise(n), 200, 1500) * env(n, 0.01, 0.07)
+
+
+def sfx_tablet():
+    """the tablet slides in: a short swish and a beep"""
+    n = int(SR * 0.16)
+    tt = np.arange(n) / SR
+    swish = norm(band(noise(n), 900, 4500), 1) * np.sin(np.pi * tt / tt[-1]) ** 2
+    return seq(0.4, [(0, 0.35 * swish), (0.1, mallet(88, 0.2, 0.5)), (0.17, mallet(91, 0.22, 0.6))])
+
+
+def sfx_time():
+    """the clock moves on: a spinning ticking clock that ends with a ding"""
+    ev = [(0.09 * k - 0.0022 * k * k, mallet(91 if k % 2 else 86, 0.06, 0.35)) for k in range(12)]
+    return seq(1.7, ev + [(0.86, glock(84, 0.8, 0.8))], 0.2)
+
+
+def sfx_alert():
+    """Mission Control calls: a radio crackle and 'ding-dong'"""
+    n = int(SR * 0.12)
+    return seq(1.3, [(0, 0.25 * norm(band(noise(n), 800, 3000), 1) * env(n, 0.005, 0.05)), (0.12, glock(79, 0.8, 0.9)), (0.4, glock(74, 0.9, 0.9))], 0.2)
 
 
 def sfx_door():
-    n = int(SR * 0.6)
+    """airlock: a hiss of air, then a soft clunk"""
+    n = int(SR * 0.5)
     tt = np.arange(n) / SR
-    x = band(noise(n), 300, 3000) * np.sin(np.pi * tt / tt[-1]) ** 2
-    return x + 0.3 * np.sin(2 * np.pi * (200 - 120 * tt) * tt) * env(n, 0.05, 0.2)
+    hiss = norm(band(noise(n), 500, 3800), 1) * np.clip(tt / 0.05, 0, 1) * np.exp(-tt / 0.18)
+    m = int(SR * 0.2)
+    u = np.arange(m) / SR
+    clunk = np.sin(2 * np.pi * 110 * u) * env(m, 0.002, 0.045) + 0.4 * np.sin(2 * np.pi * 287 * u) * env(m, 0.001, 0.02)
+    return seq(0.75, [(0, 0.55 * hiss), (0.42, 0.9 * clunk)])
 
 
 def main():
     os.makedirs(OUT, exist_ok=True)
-    save("music_ambient", music_ambient(), 0.6)
-    save("music_tension", music_tension(), 0.6)
-    save("music_crisis", music_crisis(), 0.6)
     for i in range(3):
         save(f"step_metal{i + 1}", step_metal(10 + i), 0.55)
         save(f"step_rubber{i + 1}", step_rubber(20 + i), 0.6)
@@ -373,14 +409,14 @@ def main():
     save("loop_water_broken", loop_water_broken(), 0.6)
     save("loop_power", loop_power(), 0.6)
     save("loop_hopper", loop_hopper(), 0.6)
-    save("loop_siren", loop_siren(), 0.6)
-    save("sfx_ok", sfx_ok(), 0.6)
-    save("sfx_error", sfx_error(), 0.5)
-    save("sfx_unlock", sfx_unlock(), 0.6)
-    save("sfx_win", sfx_win(), 0.65)
-    save("sfx_door", sfx_door(), 0.6)
-    save("sfx_click", sfx_click(), 0.5)
-    save("sfx_hover", sfx_hover(), 0.3)
+    save("loop_siren", loop_siren(), 0.4)
+    # (peak levels: rewards stand out, things heard all the time stay soft)
+    for name, peak in (("click", .42), ("hover", .18), ("tap", .34), ("ok", .5), ("good", .46), ("oops", .5), ("error", .42), ("lose", .5),
+                       ("cheer", .62), ("win", .7), ("unlock", .55), ("sticker", .58), ("rock", .55), ("jump", .42), ("land", .5),
+                       ("tablet", .4), ("time", .45), ("alert", .55), ("door", .5)):
+        x = globals()["sfx_" + name]()
+        x[-int(0.006 * SR):] *= np.linspace(1, 0, int(0.006 * SR))    # never ends with a click
+        save("sfx_" + name, x, peak)
 
 
 if __name__ == "__main__":
