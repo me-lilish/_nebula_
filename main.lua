@@ -44,7 +44,9 @@ end
 local function refreshLayout()
   local changed = Layout.fit(love.graphics.getDimensions())
   if canvas and not changed then return end
-  local k = math.max(1, Layout.scale)
+  -- (Retina screens: several real pixels per window unit; 2 is plenty)
+  local density = love.graphics.getDPIScale and love.graphics.getDPIScale() or 1
+  local k = math.max(1, Layout.scale, math.min(2, Layout.scale * density))
   canvas = love.graphics.newCanvas(Layout.VW, VH, { dpiscale = k })
   -- (x the station zoom: the room signs are drawn zoomed in)
   if Theme.setPixelScale(k * RoomScene.ZOOM) and room and room.renderer then room.renderer:build() end
@@ -152,7 +154,7 @@ function love.load(args)
   elseif os_ == "Android" or os_ == "iOS" then
     -- phone app: the whole screen, landscape (the game scales to fit), and
     -- the touch controls from the very start
-    love.window.setMode(VW, VH, { fullscreen = true })
+    love.window.setMode(VW, VH, { fullscreen = true, highdpi = os_ == "iOS" }) -- (Retina, see conf.lua)
     touch.enabled = true
     require("src.ui.hud").touchMode = true
   else
