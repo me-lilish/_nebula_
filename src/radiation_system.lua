@@ -105,7 +105,17 @@ function RadiationSystem:update(dt)
   return events
 end
 
--- Debug / test helper: start the two-minute warning now.
+-- Every shield is up: bring the storm in `lead` seconds instead of making
+-- the child wait out the rest of the warning. Returns true if it moved.
+function RadiationSystem:hurryStorm(lead)
+  if self.phase == "warning" and self.timer > lead then
+    self.timer = lead
+    return true
+  end
+  return false
+end
+
+-- Debug / test helper: start the storm warning now.
 function RadiationSystem:triggerWarning()
   self.phase, self.timer = "warning", self.config.WARNING_LEAD_SEC
 end

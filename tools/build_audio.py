@@ -329,6 +329,16 @@ def sfx_unlock():
     return np.concatenate(parts)
 
 
+def sfx_win():
+    """MISSION COMPLETE: a short rising fanfare ending on a bright chord."""
+    h = (1, 0.45, 0.25, 0.1)
+    run = [tone(note(m), 0.14, 0.003, 0.1, h) for m in (67, 72, 76, 79)]
+    hold = tone(note(84), 0.5, 0.004, 0.3, h)
+    n = int(SR * 1.6)
+    chord = sum(tone(note(m), 1.6, 0.01, 0.7, h)[:n] for m in (72, 76, 79, 84)) * 0.5
+    return np.concatenate(run + [hold, chord])
+
+
 def sfx_click():
     """UI button press: a crisp, friendly blip."""
     a = tone(1320, 0.05, 0.001, 0.012, (1, 0.25))
@@ -367,6 +377,7 @@ def main():
     save("sfx_ok", sfx_ok(), 0.6)
     save("sfx_error", sfx_error(), 0.5)
     save("sfx_unlock", sfx_unlock(), 0.6)
+    save("sfx_win", sfx_win(), 0.65)
     save("sfx_door", sfx_door(), 0.6)
     save("sfx_click", sfx_click(), 0.5)
     save("sfx_hover", sfx_hover(), 0.3)

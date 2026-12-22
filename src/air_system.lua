@@ -150,9 +150,9 @@ AirSystem.COLORS = {
 
 AirSystem.FAILURE_MESSAGES = {
   low_oxygen = "The cabin air did not have enough oxygen for too long. "
-    .. "Mission Control needs you to make oxygen with the Oxygen Maker.",
+    .. "Mission Control needs you to make oxygen with the Oxygen Generator.",
   high_co2 = "The cabin air had too much carbon dioxide for too long. "
-    .. "Mission Control needs you to remove carbon dioxide with the CO2 Cleaner.",
+    .. "Mission Control needs you to remove carbon dioxide with the CO2 Scrubber.",
   both = "The cabin air was unsafe for too long. "
     .. "Mission Control needs you to restore oxygen or remove carbon dioxide.",
 }
@@ -171,9 +171,9 @@ function AirSystem:_neededAction()
 end
 
 local ACTION_TEXT = {
-  generator   = "Use the Oxygen Maker!",
-  scrubber    = "Run the CO2 Cleaner!",
-  both        = "Use the Oxygen Maker AND the CO2 Cleaner!",
+  generator   = "Use the Oxygen Generator!",
+  scrubber    = "Run the CO2 Scrubber!",
+  both        = "Use the Oxygen Generator AND the CO2 Scrubber!",
   too_much_o2 = "Too much oxygen! Stop adding oxygen.",
 }
 

@@ -158,9 +158,9 @@ end
 -- Runs the same fixed-tick simulation used during normal play, but advances
 -- eight simulated hours at once.  Rendering can animate this in under two
 -- seconds; logic never skips resource use, cooldowns, or emergencies.
-function LifeSupport:fastForwardSleep()
+function LifeSupport:fastForwardSleep(hours)
   if self.missionFailed or self:isAnyCritical() or self.radiation.phase ~= "clear" then return false end
-  local seconds = self.config.SLEEP_FAST_FORWARD_HOURS * self.config.REAL_SECONDS_PER_GAME_HOUR
+  local seconds = (hours or self.config.SLEEP_FAST_FORWARD_HOURS) * self.config.REAL_SECONDS_PER_GAME_HOUR
   self.human:startSleep()
   self:update(seconds)
   self.human:wake()
@@ -272,8 +272,15 @@ function LifeSupport:isAnyCritical()
   return #self:criticalSystems() > 0
 end
 
+-- how fast the emergency countdown runs (faster for an unshielded crew in a storm)
+function LifeSupport:criticalSpeed()
+  if self.radiation:isCrewExposed() then return self.radiation.config.EXPOSED_TIMER_SPEED or 1 end
+  return 1
+end
+
+-- real seconds left before the mission fails
 function LifeSupport:getCriticalTimeLeft()
-  return math.max(0, self.config.CRITICAL_TIME_LIMIT - self.criticalTimer)
+  return math.max(0, self.config.CRITICAL_TIME_LIMIT - self.criticalTimer) / self:criticalSpeed()
 end
 
 function LifeSupport:_timeLeftIfCounting()
@@ -284,9 +291,9 @@ end
 -- Game-over text: direct cause + one short science lesson.
 LifeSupport.FAILURES = {
   low_oxygen = { "The cabin ran out of safe oxygen.",
-    "Oxygen Makers use clean water and power to make oxygen." },
+    "Oxygen Generators use clean water and power to make oxygen." },
   high_co2 = { "Too much carbon dioxide built up in the cabin.",
-    "The CO2 Cleaner catches the gas we breathe out, and the CO2 Recycler turns it into water." },
+    "The CO2 Scrubber catches the gas we breathe out, and the CO2 Recycler turns it into water." },
   both_air = { "The cabin air became unsafe to breathe.",
     "Astronauts need oxygen added and carbon dioxide removed all the time." },
   water = { "The crew ran out of clean drinking water.",
@@ -418,7 +425,7 @@ function LifeSupport:_tick(dt)
       self.human:wake()
       self:_event("Alarm! Vulcan woke up because of an emergency.")
     end
-    self.criticalTimer = self.criticalTimer + dt
+    self.criticalTimer = self.criticalTimer + dt * self:criticalSpeed()
     if self.criticalTimer >= c.CRITICAL_TIME_LIMIT - EPS then
       self.criticalTimer = c.CRITICAL_TIME_LIMIT
       self:_fail()
@@ -461,7 +468,7 @@ end
 function LifeSupport:_onRadiationEvent(e)
   local rc = self.radiation.config
   if e.type == "warning" then
-    self:_event("Radiation warning! A solar storm arrives in 2 minutes. Load regolith and deploy shields!")
+    self:_event("Radiation warning! A solar storm arrives in 3 minutes. Load regolith and deploy shields!")
     if self.human.isSleeping then
       self.human:wake()
       self:_event("Vulcan woke up for the radiation warning.")
@@ -509,25 +516,25 @@ function LifeSupport:getWaterFeedback()
     fb.message = "Clean water is ready."
   elseif s == "caution" then
     if self.potableWater < c.WATER_POTABLE_CAUTION_BELOW then
-      fb.message = "Drinking water is below 30%. Run Water Recovery."
+      fb.message = "Drinking water is below 30%. Run the Water Recycler."
     elseif self.toiletUses >= c.TOILET_CAPACITY_USES then
-      fb.message = "The toilet is full. Seal the waste at the Toilet."
+      fb.message = "The Bathroom Pod is full. Seal the waste!"
     elseif self.urine >= c.WATER_WASTE_CAUTION_AT or self.wastewater >= c.WATER_WASTE_CAUTION_AT then
-      fb.message = "Used water is piling up. Run Water Recovery."
+      fb.message = "Used water is piling up. Run the Water Recycler."
     elseif self.sealedWaste >= c.SEALED_WASTE_CAUTION_AT then
       fb.message = "Sealed waste storage is almost full."
     else
-      fb.message = "The Oxygen Maker is low on water. Run Water Recovery."
+      fb.message = "The Oxygen Generator is low on water. Run the Water Recycler."
     end
   elseif s == "danger" then
     if self.hygieneDanger then
-      fb.message = "Yuck! The toilet has been full too long. Seal the waste!"
+      fb.message = "Yuck! The Bathroom Pod has been full too long. Seal the waste!"
     else
-      fb.message = "Warning! Drinking water is very low! Run Water Recovery!"
+      fb.message = "Warning! Drinking water is very low! Run the Water Recycler!"
     end
   else
     fb.timeLeft = self:_timeLeftIfCounting()
-    fb.message = withCountdown("EMERGENCY! No drinking water! Run Water Recovery!", fb.timeLeft)
+    fb.message = withCountdown("EMERGENCY! No drinking water! Run the Water Recycler!", fb.timeLeft)
   end
   return fb
 end
@@ -566,7 +573,7 @@ function LifeSupport:getFoodFeedback()
   elseif s == "caution" then
     fb.message = "Food is below half. Harvest and store crops!"
   else
-    fb.message = "Food is very low! Harvest the greenhouse!"
+    fb.message = "Food is very low! Harvest the Hydroponic Garden!"
   end
   return fb
 end
@@ -583,11 +590,11 @@ function LifeSupport:getHumanFeedback()
   elseif h.isSleeping then
     fb.message = "Zzz... Vulcan is sleeping."
   elseif fb.hunger == "danger" then
-    fb.message = "Vulcan is very hungry and getting weak! Visit the Food Station."
+    fb.message = "Vulcan is very hungry and getting weak! Visit the Food Dispenser."
   elseif fb.bathroom == "danger" then
     fb.message = "Vulcan really needs the toilet!"
   elseif fb.fatigued then
-    fb.message = "Vulcan is tired. Sleep in the Sleep Pod tonight."
+    fb.message = "Vulcan is tired. Sleep in the Bunk Bed tonight."
   elseif fb.hunger == "warning" then
     fb.message = "Vulcan is getting hungry."
   elseif fb.bathroom == "need" then

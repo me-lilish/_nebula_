@@ -15,7 +15,16 @@ local DT = 1 / 60
 local STEP = 12
 
 -- grid search over free standing spots, from Vulcan to any spot where goal(x, y)
+-- (walls, doors and furniture only change with the level: remember them)
+local known, knownFor = {}, nil
 local function findPath(room, goal)
+  local stamp = tostring(room) .. ":" .. room.mission.level .. ":" .. tostring(room.mission.done)
+  if knownFor ~= stamp then known, knownFor = {}, stamp end
+  local function blocked(k, x, y)
+    local b = known[k]
+    if b == nil then b = room:_blocked(x, y) and true or false; known[k] = b end
+    return b
+  end
   local v = room.vulcan
   local x0, y0 = math.floor(v.x / STEP + 0.5), math.floor(v.y / STEP + 0.5)
   local function key(i, j) return i * 100000 + j end
@@ -35,7 +44,7 @@ local function findPath(room, goal)
     for _, d in ipairs({ { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }) do
       local i, j = c[1] + d[1], c[2] + d[2]
       local k = key(i, j)
-      if prev[k] == nil and not room:_blocked(i * STEP, j * STEP) then
+      if prev[k] == nil and not blocked(k, i * STEP, j * STEP) then
         prev[k] = c
         queue[#queue + 1] = { i, j }
       end
@@ -53,7 +62,7 @@ local function follow(room, path)
     local stuckFrames, last = 0, nil
     while true do
       local dx, dy = p[1] - v.x, p[2] - v.y
-      if math.abs(dx) <= 3 and math.abs(dy) <= 3 then break end
+      if math.abs(dx) <= 4 and math.abs(dy) <= 4 then break end -- (one frame of walking is 3.7 px)
       release()
       if dx > 1 then held.right = true elseif dx < -1 then held.left = true end
       if dy > 1 then held.down = true elseif dy < -1 then held.up = true end
@@ -86,12 +95,12 @@ local function nearGoal(room, m)
 end
 
 -- plays the campaign from wherever `r` is to MISSION COMPLETE; returns the
--- number of mini-games played
-local function playToEnd(r)
-  local puzzles = 0
+-- number of DIFFERENT mini-games played
+local function playToEnd(r, stop)
+  local puzzles, kinds = 0, {}
   local log = {}
   local guard = 0
-  while not r.missionComplete do
+  while not r.missionComplete and not (stop and stop()) do
     guard = guard + 1
     if guard > 2000 then error("too many steps; stuck on " .. tostring(r.mission:objective().id)) end
     assert(not r.ls.missionFailed, "mission failed: " .. tostring(r.ls.failureCause))
@@ -113,7 +122,7 @@ local function playToEnd(r)
       r:clickStation(m)
       if r.puzzles:isOpen() then
         -- play the mini-game (solved through its own rules), then close it
-        puzzles = puzzles + 1
+        if not kinds[m.puzzle] then kinds[m.puzzle], puzzles = true, puzzles + 1 end
         r.puzzles.active:update(0.05)
         r.puzzles.active:solve()
         local guardP = 0
@@ -125,26 +134,43 @@ local function playToEnd(r)
       if r.ls.co2CleanerCooldown > 0 and station == "co2" then r:update(0.1) end
     end
   end
-  eq(r.missionComplete, true)
+  if not stop then eq(r.missionComplete, true) end
   eq(r.ls.missionFailed, false)
   return puzzles
 end
 
-test("a walking bot finishes the whole campaign", function()
+-- WALK_FROM=a[,b]: only the runs that start at those levels (so a script can
+-- run the parts side by side); everything runs when it is not set
+local parts
+if os.getenv("WALK_FROM") then parts = {}; for n in os.getenv("WALK_FROM"):gmatch("%d+") do parts[tonumber(n)] = true end end
+
+if not parts or parts[1] then test("a walking bot finishes the whole campaign", function()
   release()
   local r = Room.new({ isDown = isDown, campaign = true, puzzles = true })
   local saved = {}
-  r.onProgress = function(kind, v) saved[#saved + 1] = kind .. ":" .. tostring(v) end
+  r.onProgress = function(kind, v) if kind == "rock" or kind == "stickers" then return end saved[#saved + 1] = kind .. ":" .. tostring(v) end
   local puzzles = playToEnd(r)
-  assert(puzzles >= 17, "every mini-game was played (" .. puzzles .. ")")
+  assert(puzzles >= 23, "every mini-game was played (" .. puzzles .. ")")
   -- auto-save: once per new level, then once for the finished mission
   eq(table.concat(saved, ",", 1, 7), "level:2,level:3,level:4,level:5,level:6,level:7,level:8")
   assert(saved[8]:match("^complete:[123]$"), tostring(saved[8]))
   eq(#saved, 8)
-end)
+end) end
+
+if not parts or parts[9] then test("free play goes on day after day, storm days included", function()
+  for seed = 1, 2 do
+    math.randomseed(seed)
+    release()
+    local r = Room.new({ isDown = isDown, campaign = true, puzzles = true })
+    r:reset(8); r:startFreePlay(9)
+    assert(not (r.news or ""):find("storm"), "yesterday's news is gone")
+    playToEnd(r, function() return r.mission.freeDay >= 14 end)
+    eq(r.mission.freeDay, 14)
+  end
+end) end
 
 test("a saved game continues from every level and can still be finished", function()
-  for level = 2, 8 do
+  for level = 2, 8 do if not parts or parts[level] then
     release()
     local r = Room.new({ isDown = isDown, campaign = true, puzzles = true })
     r:reset(level)
@@ -152,7 +178,7 @@ test("a saved game continues from every level and can still be finished", functi
     eq(r.mission:objective().id, require("src.mission_state").LEVELS[level].tasks[1].id)
     local ok, err = pcall(playToEnd, r)
     if not ok then error("continuing from level " .. level .. ": " .. tostring(err)) end
-  end
+  end end
 end)
 
 test("every machine and the outer door can be reached on foot (sandbox)", function()

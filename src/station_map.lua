@@ -61,7 +61,7 @@ Map.HORIZON_Y = 760                       -- beyond this line: black space
 Map.EXTERIOR = { x = -1300, y = 360, w = 3700, h = 1560 } -- camera bounds outside
 
 Map.START_X, Map.START_Y = 70, 1047       -- back from a moonwalk (sandbox)
-Map.CREW_START_X, Map.CREW_START_Y = 2050, 520 -- waking up in the crew quarters (campaign)
+Map.CREW_START_X, Map.CREW_START_Y = 2134, 564 -- waking up in the crew quarters (campaign)
 
 -- Radiation shield sections -> rooms they protect (for drawing berms)
 Map.SECTION_ROOMS = {

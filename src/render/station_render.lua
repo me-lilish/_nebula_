@@ -234,7 +234,7 @@ local function drawFloorMarks(lg)
   Theme.set(C.water, 0.6); lg.rectangle("fill", 1380, 652 - 30, 220, 5)
   Theme.set(C.water, 0.35); lg.rectangle("fill", 1380, 652 - 22, 220, 3)
   -- waste: hazard border by the barrels
-  hazardStripes(lg, 1016, 2366, 116, 8)
+  hazardStripes(lg, 1056, 2366, 116, 8)
   -- radiation: trefoil on the floor
   local cx, cy = 2205, 1150
   Theme.set(C.caution, 0.18); lg.circle("fill", cx, cy, 44)
@@ -253,7 +253,12 @@ end
 
 function R:build()
   local lg = love.graphics
-  local ok, canvas = pcall(lg.newCanvas, Map.WIDTH, Map.HEIGHT)
+  -- drawn at the screen's resolution x the station zoom (sharp walls and
+  -- signs), within what the graphics chip and phone memory allow
+  local limit = (lg.getSystemLimits().texturesize or 4096) / math.max(Map.WIDTH, Map.HEIGHT)
+  local k = math.max(1, math.min(Theme.pixelScale or 1, limit, 1.6))
+  local ok, canvas = pcall(lg.newCanvas, Map.WIDTH, Map.HEIGHT, { dpiscale = k })
+  if not ok then ok, canvas = pcall(lg.newCanvas, Map.WIDTH, Map.HEIGHT) end
   if not ok then return end
   self.canvas = canvas
   lg.push("all")
@@ -369,7 +374,7 @@ end
 
 -- Sealed waste storage gauge above the barrels
 local function drawWasteGauge(lg, ls)
-  local x, y = 1024, 2282
+  local x, y = 1064, 2272
   Theme.set(C.ink); lg.rectangle("fill", x - 2, y - 2, 100, 20, 5, 5)
   Theme.set(C.screen); lg.rectangle("fill", x, y, 96, 16, 4, 4)
   local n = math.floor(ls.sealedWaste / 10 + 0.5)

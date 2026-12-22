@@ -23,7 +23,7 @@ local SHAPES = {
 local Pipes = Base.extend({
   system = "WATER SYSTEM - PLUMBING", title = "Hydro-Flow Reconnect",
   hint = "Click pipes to turn them. Connect the blue intake to the storage tank!",
-  timeLimit = 60, COLS = 6, ROWS = 4, TILE = 92,
+  timeLimit = 150, COLS = 6, ROWS = 4, TILE = 92,
 })
 P.pipes = Pipes
 Pipes.SHAPES = SHAPES
@@ -207,7 +207,8 @@ end
 local Valves = Base.extend({
   system = "WATER SYSTEM - TANKS", title = "Gallon Gauge Stabilizer",
   hint = "Click a wheel to open / close it. Fill BOTH tanks into the green band, then close all wheels!",
-  timeLimit = 45, LO = 95, HI = 105, OVERFLOW = 112,
+  timeLimit = 100, LO = 92, HI = 106, OVERFLOW = 116,
+  DRAIN = 5, -- a little too full? the extra drains away slowly, so you are never stuck
   -- litres per second each open wheel adds to tank A / tank B
   FLOW = { { 14, 0 }, { 0, 14 }, { 5, 5 } },
   WHEELS = { { x = 440, y = 500 }, { x = 640, y = 500 }, { x = 840, y = 500 } },
@@ -246,6 +247,13 @@ function Valves:update(dt)
     end
   end
   self:check()
+  if self.state ~= "play" then return end
+  local filling = { self.open[1] or self.open[3], self.open[2] or self.open[3] }
+  for i = 1, 2 do
+    if not filling[i] and self.level[i] > self.HI then
+      self.level[i] = math.max(self.HI - 0.5, self.level[i] - self.DRAIN * dt)
+    end
+  end
 end
 
 function Valves:toggle(w)
@@ -273,10 +281,15 @@ local function drawTank(x, y, w, h, level, lo, hi, label, t)
   T.set(T.hex("#1C2A4A")); lg.rectangle("fill", x, y, w, h, 14, 14)
   local scale = h / 120
   local lh = math.min(h, level * scale)
-  T.set(level > hi and C.critical or C.water); lg.rectangle("fill", x, y + h - lh, w, lh, 14, 14)
+  -- everything inside the tank is cut to the tank's own rounded shape, so
+  -- the zones have straight joints and no odd corners
+  lg.stencil(function() lg.rectangle("fill", x, y, w, h, 14, 14) end, "replace", 1)
+  lg.setStencilTest("equal", 1)
+  T.set(level > hi and C.critical or C.water); lg.rectangle("fill", x, y + h - lh, w, lh)
   T.set(C.white, 0.35); lg.rectangle("fill", x + 2, y + h - lh, w - 4, 5 + math.sin(t * 4) * 2)
   T.set(C.good, 0.35); lg.rectangle("fill", x, y + h - hi * scale, w, (hi - lo) * scale)
-  T.set(C.critical, 0.25); lg.rectangle("fill", x, y, w, h - 112 * scale, 14, 14)
+  T.set(C.critical, 0.4); lg.rectangle("fill", x, y, w, h - Valves.OVERFLOW * scale)
+  lg.setStencilTest()
   T.set(C.white, 0.3); lg.rectangle("fill", x + 10, y + 10, 8, h - 20, 4, 4)
   Base.text(label, x, y - 30, w, 16, C.cyanLight)
   Base.text(string.format("%d%%", math.floor(level + 0.5)), x, y + h / 2 - 14, w, 26, C.white)
@@ -301,7 +314,8 @@ function Valves:draw(t)
   for w, p in ipairs(self.WHEELS) do
     Base.sprite("valve_wheel", p.x, p.y, 110, self.spin[w])
     Base.text(self.open[w] and "OPEN" or "closed", p.x - 60, p.y + 60, 120, 15, self.open[w] and C.caution or C.metalShade)
-    Base.text(({ "A", "B", "A + B" })[w], p.x - 60, p.y - 80, 120, 14, C.cyanLight)
+    T.set(C.ink); lg.rectangle("fill", p.x - 34, p.y - 86, 68, 26, 8, 8)
+    Base.text(({ "A", "B", "A + B" })[w], p.x - 34, p.y - 83, 68, 18, C.cyanLight)
   end
 end
 

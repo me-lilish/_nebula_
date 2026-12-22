@@ -10,6 +10,8 @@
 -- (src/progress.lua, src/settings.lua; in a browser also in localStorage).
 
 local RoomScene = require("src.room_scene")
+local Layout = require("src.ui.layout")
+local Theme = require("src.ui.theme")
 local DebugScene = require("src.debug_scene")
 local Menu = require("src.menu_scene")
 local Audio = require("src.audio")
@@ -32,8 +34,22 @@ local pause
 
 local function viewTransform()
   local ww, wh = love.graphics.getDimensions()
-  local s = math.min(ww / VW, wh / VH)
-  return s, (ww - VW * s) / 2, (wh - VH * s) / 2
+  local s = Layout.scale
+  return s, (ww - Layout.VW * s) / 2, (wh - VH * s) / 2
+end
+
+-- Fits the game to the window (see src/ui/layout.lua). The game is drawn
+-- into a canvas at the screen's REAL resolution (dpiscale) and fonts are
+-- made at that resolution too, so everything is sharp on phones.
+local function refreshLayout()
+  local changed = Layout.fit(love.graphics.getDimensions())
+  if canvas and not changed then return end
+  -- (Retina screens: several real pixels per window unit; 2 is plenty)
+  local density = love.graphics.getDPIScale and love.graphics.getDPIScale() or 1
+  local k = math.max(1, Layout.scale, math.min(2, Layout.scale * density))
+  canvas = love.graphics.newCanvas(Layout.VW, VH, { dpiscale = k })
+  -- (x the station zoom: the room signs are drawn zoomed in)
+  if Theme.setPixelScale(k * RoomScene.ZOOM) and room and room.renderer then room.renderer:build() end
 end
 
 local function toVirtual(x, y)
@@ -44,7 +60,12 @@ end
 -- auto-save: a new level unlocked, or the whole mission finished
 local function onProgress(kind, value)
   if kind == "level" then Progress.reachLevel(value)
-  elseif kind == "complete" then Progress.finish(value) end
+  elseif kind == "complete" then
+    -- the mission is done: next time the game goes on in free play (Day 9)
+    Progress.finish(value); Progress.reachFreeDay(9)
+  elseif kind == "free" then Progress.reachFreeDay(value)
+  elseif kind == "rock" then Progress.addRock(value)
+  elseif kind == "stickers" then Progress.saveStickers(value) end
 end
 
 -- continues from the saved level (Level 1 for a new game)
@@ -53,8 +74,13 @@ local function startGame()
     room = RoomScene.new({ campaign = true, puzzles = true,
       isDown = function(k) return not paused and (love.keyboard.isDown(k) or touch:isDown(k)) end })
     room.onProgress = onProgress
+    room.onMainMenu = function() paused = false; menu.state = "menu"; mode = "menu" end
   end
-  room:reset(Progress.level)
+  room.rocksFound, room.stickers = Progress.foundRocks(), Progress.stickerCounts()
+  -- rocks found before there were stickers count too
+  room.stickers.rock = math.max(room.stickers.rock or 0, math.min(6, room:rockCount()))
+  if Progress.free > 0 then room:reset(8); room:startFreePlay(Progress.free)
+  else room:reset(Progress.level) end
   mode = "game"
   paused = false
 end
@@ -65,7 +91,8 @@ end
 local function setLanguage(lang)
   I18n.setLanguage(lang)
   -- the voice speaks English only: read aloud is greyed out in Arabic
-  TTS.blocked = lang ~= "en"
+  -- (and on phones, which have no voice the game can use)
+  TTS.blocked = lang ~= "en" or not TTS.supported()
   if TTS.blocked then TTS.speak("") end
   Settings.lang = lang
   Settings.save()
@@ -93,6 +120,7 @@ end
 local function settingValue(id)
   if id == "lang" or id == "language" then return I18n.NAMES[I18n.lang] end
   if id == "tts" then
+    if not TTS.supported() then return "PC & web only" end
     if TTS.blocked then return "English only" end
     return TTS.enabled and "ON" or "OFF"
   end
@@ -119,18 +147,27 @@ function love.load(args)
     return
   end
   love.window.setTitle("Space Mission - Junior Astronaut Trainer")
-  if love.system.getOS() == "Web" then
+  local os_ = love.system.getOS()
+  if os_ == "Web" then
     -- in a browser the page scales the 1280 x 720 canvas to fit the screen
     love.window.setMode(VW, VH, { resizable = false })
+  elseif os_ == "Android" or os_ == "iOS" then
+    -- phone app: the whole screen, landscape (the game scales to fit), and
+    -- the touch controls from the very start
+    love.window.setMode(VW, VH, { fullscreen = true, highdpi = os_ == "iOS" }) -- (Retina, see conf.lua)
+    touch.enabled = true
+    require("src.ui.hud").touchMode = true
   else
     love.window.setMode(VW, VH, { resizable = true, minwidth = 640, minheight = 360 })
   end
   local ok, icon = pcall(love.image.newImageData, "assets/icon.png")
   if ok then love.window.setIcon(icon) end
-  canvas = love.graphics.newCanvas(VW, VH)
-  -- in a web browser there is nothing to quit to: Abort just stays on the menu
-  local onWeb = love.system.getOS() == "Web"
+  refreshLayout()
+  -- in a web browser there is nothing to quit to, and iPhone apps must not
+  -- close themselves: Abort just stays on the menu there
+  local onWeb = os_ == "Web" or os_ == "iOS"
   menu = Menu.new(startGame, function() if not onWeb then love.event.quit() end end)
+  menu.touch = touch.enabled
   audio = Audio.new()
   menu.sound = function(name) audio:play(name) end
 
@@ -143,6 +180,7 @@ function love.load(args)
   Store.init(startArgs)
   Progress.load()
   menu.savedLevel = function() return Progress.hasSave() and Progress.level or nil end
+  menu.savedFree = function() return Progress.free > 0 and Progress.free or nil end
 
   -- languages, read aloud, settings, pause menu
   I18n.install()
@@ -159,7 +197,7 @@ function love.load(args)
     language = nextLanguage,
     tts = toggleReadAloud,
     sound = toggleSound,
-    restart = function() room:reset(room:checkpoint()); paused = false end,
+    restart = function() room:retry(); paused = false end,
     startover = function() Progress.startOver(); room:reset(1); paused = false end,
     menu = function() paused = false; menu.state = "menu"; mode = "menu" end,
     value = settingValue,
@@ -175,7 +213,8 @@ function love.update(dt)
   dt = math.min(dt, 0.1) -- a dragged window must not skip seconds of simulation
   if mode == "debug" then scene:update(dt) return end
   if mode == "menu" then
-    menu:update(dt, toVirtual(love.mouse.getPosition()))
+    local mx, my = toVirtual(love.mouse.getPosition())
+    menu:update(dt, mx - Layout.OX, my)
     audio:updateMusic(dt, "ambient")
     audio:silenceWorld(dt)
   elseif paused then
@@ -189,15 +228,23 @@ end
 
 function love.draw()
   if mode == "debug" then scene:draw() return end
+  refreshLayout()
   love.graphics.setCanvas({ canvas, stencil = true })
   love.graphics.clear(0, 0, 0, 1)
-  if mode == "menu" then menu:draw()
+  if mode == "menu" then
+    -- the menu is centred on wide screens (its background fills the sides)
+    love.graphics.push(); love.graphics.translate(Layout.OX, 0); menu:draw(); love.graphics.pop()
   else
     room:draw()
-    if paused then pause:draw(love.timer.getTime())
+    if paused then
+      Layout.push("pause")
+      pause:draw(love.timer.getTime())
+      love.graphics.pop()
     else
-      touch:draw(room.puzzles:isOpen())
-      if not room.puzzles:isOpen() then HUD.drawPauseButton(HUD.hitPause(toVirtual(love.mouse.getPosition()))) end
+      if not room:endScreen() then
+        touch:draw(room.puzzles:isOpen(), room.showTablet)
+        if not room.puzzles:isOpen() and not room.showTablet then HUD.drawPauseButton(HUD.hitPause(toVirtual(love.mouse.getPosition()))) end
+      end
     end
   end
   love.graphics.setCanvas()
@@ -214,7 +261,7 @@ function love.keypressed(key)
     menu:keypressed(key)
   elseif paused then
     if pause:keypressed(key) then audio:play("sfx_click") end
-  elseif (key == "escape" or key == "p") and not room.puzzles:isOpen() then
+  elseif (key == "escape" or key == "p") and not room.puzzles:isOpen() and not room:endScreen() then
     openPause()
   else
     room:keypressed(key)
@@ -232,16 +279,16 @@ end
 function love.mousemoved(x, y, dx, dy, istouch)
   if mode ~= "game" or istouch then return end
   local vx, vy = toVirtual(x, y)
-  if paused then pause:mousemoved(vx, vy) return end
+  if paused then pause:mousemoved(Layout.toGroup("pause", vx, vy)) return end
   room:mousemoved(vx, vy)
 end
 
 function love.mousepressed(x, y, button, istouch)
   if mode == "debug" or istouch then return end
   local vx, vy = toVirtual(x, y)
-  if mode == "menu" then menu:mousepressed(vx, vy, button)
-  elseif paused then if pause:mousepressed(vx, vy) then audio:play("sfx_click") end
-  elseif button == 1 and not room.puzzles:isOpen() and HUD.hitPause(vx, vy) then openPause()
+  if mode == "menu" then menu:mousepressed(vx - Layout.OX, vy, button)
+  elseif paused then if pause:mousepressed(Layout.toGroup("pause", vx, vy)) then audio:play("sfx_click") end
+  elseif button == 1 and not room.puzzles:isOpen() and not room:endScreen() and not room.showTablet and HUD.hitPause(vx, vy) then openPause()
   else room:mousepressed(vx, vy, button) end
 end
 
@@ -254,20 +301,33 @@ function love.touchpressed(id, x, y)
   if mode == "debug" then return end
   touch.enabled = true
   require("src.ui.hud").touchMode = true
+  menu.touch = true
   local vx, vy = toVirtual(x, y)
-  if mode == "menu" then menu:mousepressed(vx, vy, 1) return end
-  if paused then if pause:mousepressed(vx, vy) then audio:play("sfx_click") end return end
-  if not room.puzzles:isOpen() and HUD.hitPause(vx, vy) then openPause() return end
+  if mode == "menu" then menu:mousepressed(vx - Layout.OX, vy, 1) return end
+  if paused then if pause:mousepressed(Layout.toGroup("pause", vx, vy)) then audio:play("sfx_click") end return end
+  -- MISSION COMPLETE / game over: their own big buttons, no pause, no stick
+  if room:endScreen() and not room.puzzles:isOpen() then
+    room:mousemoved(vx, vy); room:mousepressed(vx, vy, 1)
+    return
+  end
+  if not room.puzzles:isOpen() and not room.showTablet and HUD.hitPause(vx, vy) then openPause() return end
   if room.puzzles:isOpen() then
-    if Touch.hit(Touch.CLOSE, vx, vy) then room:keypressed("escape") return end
+    if Touch.hit(Touch.CLOSE, Layout.toGroup("center", vx, vy)) then room:keypressed("escape") return end
     puzzleTouch = id
     room:mousemoved(vx, vy)
     room:mousepressed(vx, vy, 1)
     return
   end
+  if room.showTablet then -- only the TABLET button (closes it) and taps on the page
+    touch.stick = nil
+    local b = touch:buttonAt(vx, vy)
+    if b and b.id == "tab" then room:keypressed("tab") else room:mousepressed(vx, vy, 1) end
+    return
+  end
   local action = touch:press(id, vx, vy)
   if action == "use" then room:keypressed("e")
   elseif action == "tab" then room:keypressed("tab")
+  elseif action == "jump" then room:keypressed("space")
   elseif action == nil then room:mousepressed(vx, vy, 1) end
 end
 

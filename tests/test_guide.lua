@@ -32,7 +32,7 @@ test("critical problems beat tips", function()
   local g = Guide.next(ls)
   eq(g.station, "oxygen"); eq(g.level, "critical")
 end)
-test("high CO2 -> CO2 Cleaner, or the Recycler when storage is full", function()
+test("high CO2 -> CO2 Scrubber, or the Recycler when storage is full", function()
   local ls = still(); ls.dust:enterCabin(); T.setAir(ls, 21, 0.9)
   eq(Guide.next(ls).station, "co2")
   ls.capturedCO2 = ls.config.CAPTURED_CO2_MAX
@@ -64,7 +64,7 @@ test("needs: hungry -> Food Station, bathroom -> Toilet, full toilet -> Toilet",
   ls.human.timeSinceFood = 0; ls.human.timeSinceToilet = 600
   eq(Guide.next(ls).station, "toilet")
 end)
-test("dust in the cabin -> Trace Air Cleaner", function()
+test("dust in the cabin -> Dust Filter Unit", function()
   local ls = still(); ls.dust:enterCabin(); ls.dust:addCabinDust(60); ls:_afterAction()
   eq(Guide.next(ls).station, "trace")
 end)

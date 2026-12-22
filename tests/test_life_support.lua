@@ -32,7 +32,7 @@ test("drinking makes bladder urine and humidity condensate", function()
 end)
 test("one gallon a day: daily water use is about 50 u", function()
   -- drinking + about four meals + about three toilet uses
-  local perDay = C.CREW_DRINK_PER_SEC * 24 * 60 + 4 * C.MEAL_WATER + 3 * C.TOILET_HYGIENE_WATER
+  local perDay = C.CREW_DRINK_PER_SEC * 24 * C.REAL_SECONDS_PER_GAME_HOUR + 4 * C.MEAL_WATER + 3 * C.TOILET_HYGIENE_WATER
   if perDay < 30 or perDay > 55 then error("daily water use " .. perDay) end
 end)
 test("crew breathing: O2 falls, CO2 rises", function()
@@ -100,7 +100,7 @@ test("humidity condensate -> Water Processor -> potable water", function()
   assert(ls:runWaterRecycler())
   near(ls.potableWater - potable, condensate * (1 - C.PROCESS_WATER_SHARE))
 end)
-test("process water supplies the Oxygen Maker", function()
+test("process water supplies the Oxygen Generator", function()
   local ls = still(); ls.processWater = 0; ls.wastewater = 20
   eq(select(2, ls:canRunOxygenMaker()), "no_water")
   assert(ls:runWaterRecycler())
@@ -128,7 +128,7 @@ end)
 ------------------------------------------------------------------------------
 -- 7. Oxygen Maker: process water + power -> O2 + hydrogen
 ------------------------------------------------------------------------------
-test("Oxygen Maker uses process water and battery, makes O2 and hydrogen", function()
+test("Oxygen Generator uses process water and battery, makes O2 and hydrogen", function()
   local ls = still()
   local o2, water, bat, potable = ls.air.oxygenPercent, ls.processWater, ls.battery, ls.potableWater
   assert(ls:runOxygenMaker())
@@ -138,7 +138,7 @@ test("Oxygen Maker uses process water and battery, makes O2 and hydrogen", funct
   near(ls.hydrogen, C.OXYGEN_MAKER_H2_UNITS)
   eq(ls.potableWater, potable); eq(ls.oxygenCanisters, nil, "no oxygen canisters")
 end)
-test("Oxygen Maker without water or power does nothing", function()
+test("Oxygen Generator without water or power does nothing", function()
   local ls = still(); ls.processWater = 0
   local o2 = ls.air.oxygenPercent
   eq(select(2, ls:runOxygenMaker()), "no_water"); eq(ls.air.oxygenPercent, o2)
@@ -154,7 +154,7 @@ end)
 ------------------------------------------------------------------------------
 -- 8. CO2 Cleaner: cabin CO2 -> captured CO2 (never disappears)
 ------------------------------------------------------------------------------
-test("CO2 Cleaner moves cabin CO2 into storage", function()
+test("CO2 Scrubber moves cabin CO2 into storage", function()
   local ls = still(); setAir(ls, 21.0, 0.9)
   local bat = ls.battery
   assert(ls:runCO2Cleaner())
@@ -169,7 +169,7 @@ test("captured CO2 is conserved (cabin + storage)", function()
   assert(ls:runCO2Cleaner())
   near(ls.air.carbonDioxidePercent * C.CO2_UNITS_PER_PERCENT + ls.capturedCO2, total)
 end)
-test("CO2 Cleaner: cooldown, storage full, no power", function()
+test("CO2 Scrubber: cooldown, storage full, no power", function()
   local ls = still(); setAir(ls, 21.0, 0.9)
   assert(ls:runCO2Cleaner())
   eq(select(2, ls:runCO2Cleaner()), "cooldown")
@@ -217,7 +217,7 @@ end)
 ------------------------------------------------------------------------------
 -- 11. Trace Air Cleaner / dust independence
 ------------------------------------------------------------------------------
-test("Trace Air Cleaner removes cabin dust using the shared battery", function()
+test("Dust Filter Unit removes cabin dust using the shared battery", function()
   local ls = still(); ls.dust:addCabinDust(60)
   local bat = ls.battery
   assert(ls:runTraceAirCleaner())

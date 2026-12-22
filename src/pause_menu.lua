@@ -114,7 +114,7 @@ end
 function PauseMenu:draw(t)
   local T = require("src.ui.theme")
   local C, lg = T.C, love.graphics
-  lg.setColor(0.02, 0.02, 0.08, 0.72); lg.rectangle("fill", 0, 0, 1280, 720)
+  lg.setColor(0.02, 0.02, 0.08, 0.72); lg.rectangle("fill", require("src.ui.layout").full())
   local px, py = PauseMenu.X - 40, PauseMenu.Y0 - 104
   local pw = 2 * PauseMenu.W + PauseMenu.COLGAP + 80
   local ph = 4 * PauseMenu.H + 3 * PauseMenu.GAP + 104 + 64

@@ -25,8 +25,10 @@ local function stars()
   return STARS
 end
 
-function X.drawSky(camX, camY, t, ls, W, H)
+-- (screen space; zoom = the station zoom, so the horizon lines up)
+function X.drawSky(camX, camY, t, ls, W, H, zoom)
   local lg = love.graphics
+  zoom = zoom or 1
   lg.setColor(0.01, 0.01, 0.04); lg.rectangle("fill", 0, 0, W, H)
   local px, py = camX * 0.15, camY * 0.1
   for _, s in ipairs(stars()) do
@@ -37,15 +39,15 @@ function X.drawSky(camX, camY, t, ls, W, H)
   end
   -- Earth hanging in the black sky
   local earth = Assets.image("assets/menu/menu_earth.png")
-  local hy = Map.HORIZON_Y - camY
+  local hy = (Map.HORIZON_Y - camY) * zoom
   if earth then
     local s = 96 / earth:getWidth()
     lg.setColor(1, 1, 1)
-    lg.draw(earth, 960 - camX * 0.05, hy - 110, t * 0.02, s, s, earth:getWidth() / 2, earth:getHeight() / 2)
+    lg.draw(earth, W * 0.75 - camX * 0.05, hy - 110 * zoom, t * 0.02, s * zoom, s * zoom, earth:getWidth() / 2, earth:getHeight() / 2)
   end
   -- the Sun (only in the lunar day)
   if ls:isSunUp() then
-    local sx, sy = 300 - camX * 0.05, hy - 120
+    local sx, sy = W * 0.23 - camX * 0.05, hy - 120 * zoom
     lg.setBlendMode("add")
     for k = 4, 1, -1 do lg.setColor(1, 0.95, 0.7, 0.07 * k); lg.circle("fill", sx, sy, 30 + (4 - k) * 18) end
     lg.setBlendMode("alpha")
@@ -113,9 +115,10 @@ end
 
 -- Modules beyond the horizon line are hidden (clipped at the horizon).
 -- Shielded sections get regolith berm bags along their roof edges.
-function X.drawHabitat(ls, t, isRoomLocked, camY)
+function X.drawHabitat(ls, t, isRoomLocked, camY, zoom)
   local lg = love.graphics
-  lg.setScissor(0, math.max(0, Map.HORIZON_Y - (camY or 0)), 4000, 4000)
+  -- (a scissor is in screen units, so the camera and zoom are applied here)
+  lg.setScissor(0, math.max(0, (Map.HORIZON_Y - (camY or 0)) * (zoom or 1)), 8000, 8000)
   local rad = ls.radiation
   local shielded = {}
   for _, id in ipairs(rad.order) do
@@ -167,7 +170,7 @@ end
 ------------------------------------------------------------------------------
 local function tag(lg, text, x, y, locked, level)
   local f = Theme.font(13); lg.setFont(f)
-  local s = locked and ("LEVEL " .. level .. " - LOCKED") or text
+  local s = locked and ("DAY " .. level .. " - LOCKED") or text
   local w = require("src.i18n").width(f, s) + 20
   local pts = Theme.cutPoints(x - w / 2, y, w, 22, 6)
   Theme.set(C.space, 0.9); lg.polygon("fill", pts)
@@ -301,27 +304,31 @@ local function airlockPath(lg, t)
   end
 end
 
+-- x, y = name tag; dx, dy = where the drawing is moved to, so that every
+-- place has room around it
 X.ARTIFACTS = {
-  { level = 1, name = "Crew Flag + Logs", x = -270, y = 946, draw = function(lg, t) flag(lg, t) end },
+  { level = 2, name = "Crew Flag", x = -270, y = 946, draw = function(lg, t) flag(lg, t) end },
   { level = 2, name = "Airlock Path", x = -420, y = 1136, draw = function(lg, t) airlockPath(lg, t) end },
-  { level = 3, name = "Water Condensers", x = -775, y = 972, draw = function(lg, t) condensers(lg, t) end },
-  { level = 4, name = "Greenhouse Dome", x = -900, y = 1450, draw = function(lg, t) dome(lg, t) end },
-  { level = 5, name = "Scrap Drones", x = -540, y = 1712, draw = function(lg, t) debris(lg, t) end },
-  { level = 6, name = "Oxygen Intake Vents", x = -470, y = 1462, draw = function(lg, t) intakeVents(lg, t) end },
-  { level = 7, name = "Solar Arrays", x = -1095, y = 1142, draw = function(lg, t, ls) panelArray(lg, ls, t) end },
-  { level = 8, name = "Regolith Mining Field", x = -1050, y = 1738, draw = function(lg, t, ls) miningField(lg, t, ls) end },
+  { level = 3, name = "Ice Drill", x = -775, y = 972, draw = function(lg, t) condensers(lg, t) end },
+  { level = 4, name = "Greenhouse Dome", x = -1110, y = 1470, dx = -210, dy = 20, draw = function(lg, t) dome(lg, t) end },
+  { level = 5, name = "Scrap Drone", x = -240, y = 1542, dx = 300, dy = -170, draw = function(lg, t) debris(lg, t) end },
+  { level = 6, name = "Oxygen Rock Oven", x = -670, y = 1472, dx = -200, dy = 10, draw = function(lg, t) intakeVents(lg, t) end },
+  { level = 7, name = "Solar Panels", x = -1095, y = 1142, draw = function(lg, t, ls) panelArray(lg, ls, t) end },
+  { level = 8, name = "Regolith Mining Field", x = -720, y = 1748, dx = 330, dy = 10, draw = function(lg, t, ls) miningField(lg, t, ls) end },
 }
 
 -- isLevelOpen(level) -> bool
-function X.drawArtifacts(ls, t, isLevelOpen)
+-- hideTag(name): the machine plate is shown there instead
+function X.drawArtifacts(ls, t, isLevelOpen, hideTag)
   local lg = love.graphics
   for _, a in ipairs(X.ARTIFACTS) do
     local open = (not isLevelOpen) or isLevelOpen(a.level)
     lg.push("all")
     if not open then Props.gray(true) end
+    lg.translate(a.dx or 0, a.dy or 0)
     a.draw(lg, open and t or 0, ls)
     lg.pop()
-    tag(lg, a.name, a.x, a.y, not open, a.level)
+    if not (hideTag and hideTag(a.name)) then tag(lg, a.name, a.x, a.y, not open, a.level) end
   end
 end
 

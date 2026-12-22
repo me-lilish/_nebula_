@@ -40,11 +40,11 @@ end
 ------------------------------------------------------------------------------
 -- Time model
 ------------------------------------------------------------------------------
-test("6 real seconds = 1 game hour; 24 game hours = 1 day", function()
+test("15 real seconds = 1 game hour; 24 game hours = 1 day", function()
   local ls = LifeSupport.new()
   local d, h, m = ls:clock(); eq(d, 1); eq(h, C.START_HOUR); eq(m, 0)
-  run(ls, HOUR, 1); d, h, m = ls:clock(); eq(d, 1); eq(h, 7); eq(m, 0)
-  run(ls, HOUR / 2, 1); d, h, m = ls:clock(); eq(h, 7); eq(m, 30)
+  ls:update(HOUR); d, h, m = ls:clock(); eq(d, 1); eq(h, 7); eq(m, 0)
+  ls:update(HOUR / 2); d, h, m = ls:clock(); eq(h, 7); eq(m, 30)
   local ls2 = still()
   ls2:update(18 * HOUR); d, h = ls2:clock(); eq(d, 2); eq(h, 0)
   ls2:update(6 * HOUR); d, h = ls2:clock(); eq(d, 2); eq(h, C.START_HOUR)
@@ -89,15 +89,16 @@ test("cooldowns finish exactly - no float leftovers", function()
   assert(ls:runCO2Cleaner()); ls:update(C.CO2_CLEANER_COOLDOWN_SEC)
   eq(ls.co2CleanerCooldown, 0)
 end)
-test("the emergency timer completes exactly at 30 s however time is chopped", function()
-  for _, chunk in ipairs({ 30, 1, 0.1, 1 / 60 }) do
+test("the emergency timer completes exactly at the limit however time is chopped", function()
+  local L = C.CRITICAL_TIME_LIMIT
+  for _, chunk in ipairs({ L, 1, 0.1, 1 / 60 }) do
     local ls = still(); setAir(ls, 17, 0.04)
-    local n = math.floor(29.9 / chunk + 1e-6)
+    local n = math.floor((L - 0.1) / chunk + 1e-6)
     for _ = 1, n do ls:update(chunk) end
-    ls:update(29.9 - n * chunk)
-    eq(ls.missionFailed, false, "29.9 s chunk " .. chunk)
+    ls:update(L - 0.1 - n * chunk)
+    eq(ls.missionFailed, false, "just before the limit, chunk " .. chunk)
     ls:update(0.1)
-    eq(ls.missionFailed, true, "30 s chunk " .. chunk)
+    eq(ls.missionFailed, true, "at the limit, chunk " .. chunk)
   end
 end)
 
@@ -120,7 +121,7 @@ test("panels drift off the Sun; Solar Array Control re-aims them", function()
   run(ls, 60)
   near(ls.solarAim, 91); near(ls:solarPerSec(), 0.2 * 0.91)
   assert(ls:aimSolar()); eq(ls.solarAim, 100)
-  ls:update(6 * HOUR) -- 16:00 + 6 h = 22:00, sunset
+  ls:update(12 * HOUR + 0.1) -- 10:00 + 12 h = 22:00, sunset
   eq(select(2, ls:canAimSolar()), "night")
 end)
 test("base load drains the battery; battery stays within 0-100", function()
@@ -321,13 +322,14 @@ end)
 ------------------------------------------------------------------------------
 -- Radiation through the coordinator
 ------------------------------------------------------------------------------
-test("first warning comes on schedule with two minutes to prepare", function()
+test("first warning comes on schedule with time to prepare", function()
   local ls = still(nil, nil, nil, { FIRST_WARNING_AT_SEC = 180 })
   run(ls, 179.9); eq(ls.radiation.phase, "clear")
   run(ls, 0.1); eq(ls.radiation.phase, "warning")
   local news = ls:popEvents(); assert(news[#news]:find("Radiation warning"))
-  near(ls.radiation:timeToStorm(), 120)
-  run(ls, 120); eq(ls.radiation.phase, "storm")
+  near(ls.radiation:timeToStorm(), RC.WARNING_LEAD_SEC)
+  assert(news[#news]:find(string.format("%d minutes", RC.WARNING_LEAD_SEC / 60)), "the news says the real lead time")
+  run(ls, RC.WARNING_LEAD_SEC); eq(ls.radiation.phase, "storm")
 end)
 test("load + deploy regolith shields before the storm: crew stays safe", function()
   local ls = still(nil, nil, CALM); ls:triggerRadiationWarning()
@@ -362,12 +364,19 @@ test("storm ends -> clear again, emergency over, health recovers", function()
   eq(ls.radiation.phase, "clear"); eq(ls.criticalTimer, 0)
   -- a meal, the bathroom and a night's sleep: no need is unmet any more
   ls.human.timeSinceMeal = 999; assert(ls:eatMeal()); assert(ls:useToilet()); assert(ls:toggleSleep())
+  ls.human.health = 80
   local hp = ls.human.health
   run(ls, 10); near(ls.human.health, hp + 10 * HC.HEALTH_REGEN_PER_SEC)
 end)
 test("unshielded storm long enough fails the mission with a radiation lesson", function()
   local ls = still(); ls:triggerRadiationWarning()
-  run(ls, RC.WARNING_LEAD_SEC + C.CRITICAL_TIME_LIMIT)
+  -- radiation runs the countdown faster, so it fails before the storm ends
+  local exposed = C.CRITICAL_TIME_LIMIT / RC.EXPOSED_TIMER_SPEED
+  assert(exposed < RC.STORM_DURATION_SEC, "an unshielded storm must be able to fail the mission")
+  run(ls, RC.WARNING_LEAD_SEC + exposed - 1)
+  eq(ls.missionFailed, false)
+  near(ls:getCriticalTimeLeft(), 1, 0.15)
+  run(ls, 1.1)
   eq(ls.missionFailed, true); eq(ls.failureSystem, "radiation")
   assert(ls.failureLesson:find("regolith"))
 end)
@@ -407,7 +416,7 @@ test("every failure cause has a child-friendly cause and a science lesson", func
   end
 end)
 test("after game over everything freezes and stations refuse", function()
-  local ls = still(); setAir(ls, 17, 0.04); run(ls, 30)
+  local ls = still(); setAir(ls, 17, 0.04); run(ls, C.CRITICAL_TIME_LIMIT)
   local t = ls.missionTime
   ls:update(10); eq(ls.missionTime, t)
   for _, fn in ipairs({ "runOxygenMaker", "runCO2Cleaner", "runWaterRecycler", "useToilet", "eatMeal",

@@ -73,6 +73,16 @@ test("every level, station, tag and puzzle text has an Arabic translation", func
   for _, item in ipairs(PauseMenu.ITEMS) do check(item.label); if item.confirm then check(item.confirm) end end
   check(string.format("SAVED GAME: CONTINUE AT LEVEL %d - %s", 5, "WASTE SYSTEM"))
   check(string.format("Welcome back! LEVEL %d: %s", 3, "WATER SYSTEM"))
+  local Room = require("src.room_scene")
+  check(Room.TEXT.missionOver)
+  for _, line in pairs(Room.STAR_LINES) do check(line) end
+  for _, s in ipairs({ "BLOCKED!", "The plants ripened by themselves! Next: harvest them.", "PLAY AGAIN", "TRY AGAIN", "MAIN MENU",
+      string.format("All shields are up! The storm arrives in %d seconds. Stay inside!", 12),
+      string.format("Storm arriving in %d s: stay inside the shields!", 9),
+      string.format("The shields are blocking the storm: %d s left!", 20),
+      string.format("Days on the Moon: %d", 3), string.format("Mini-games won: %d", 17),
+      string.format("Emergencies: %d", 0), string.format("Radiation blocked: %d", 21),
+      string.format("Your progress is saved: you will restart at Level %d.", 8) }) do check(s) end
   local Map = require("src.station_map")
   for _, room in ipairs(Map.rooms) do check(room.name) end
   I18n.setLanguage("en")

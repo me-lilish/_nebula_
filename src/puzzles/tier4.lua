@@ -13,11 +13,11 @@ local P = {}
 local Tray = Base.extend({
   system = "FOOD SYSTEM - HYDROPONICS", title = "Hydro-Tray Sorter",
   hint = "Pick a tool on the right, then click a tray slot: plant seeds, water them, snip ripe crops!",
-  timeLimit = 55, SLOTS = 4, GROW_TIME = 1.6,
+  timeLimit = 120, SLOTS = 4, GROW_TIME = 1.6,
   TOOLS = {
-    { id = "seed", sprite = "seed_pod", x = 1000, y = 230, w = 56 },
-    { id = "water", sprite = "pipette", x = 1000, y = 350, w = 60 },
-    { id = "shears", sprite = "shears", x = 1000, y = 470, w = 110 },
+    { id = "seed", sprite = "seed_pod", x = 1000, y = 225, w = 42 },
+    { id = "water", sprite = "pipette", x = 1000, y = 350, w = 50 },
+    { id = "shears", sprite = "shears", x = 1000, y = 475, w = 84 },
   },
   BASKET = { x = 150, y = 455, w = 180, h = 100 },
 })
@@ -129,7 +129,7 @@ function Tray:draw(t)
     T.set(sel and C.cyan or C.metalDark, sel and 0.35 or 0.25); lg.circle("fill", tool.x, tool.y, 58)
     T.set(sel and C.cyan or C.metalShade); lg.setLineWidth(3); lg.circle("line", tool.x, tool.y, 58); lg.setLineWidth(1)
     if not sel then Base.sprite(tool.sprite, tool.x, tool.y, tool.w) end
-    Base.text(k .. "  " .. ({ seed = "SEED", water = "WATER", shears = "SNIP" })[tool.id], tool.x - 60, tool.y + 52, 120, 12, C.cyanLight)
+    Base.text(k .. "  " .. ({ seed = "SEED", water = "WATER", shears = "SNIP" })[tool.id], tool.x + 62, tool.y - 9, 80, 14, sel and C.cyan or C.cyanLight, "left")
   end
   if self.tool then
     local tool
@@ -144,8 +144,8 @@ end
 ------------------------------------------------------------------------------
 local Tuner = Base.extend({
   system = "FOOD SYSTEM - GROW LIGHTS", title = "Photosynthesis Tuner",
-  hint = "Drag the RED and BLUE light sliders until the leaves glow bright green, then hold it!",
-  timeLimit = 35, GOOD = 0.85, HOLD = 1.5,
+  hint = "Drag the RED light and the BLUE light into the GREEN zones. The plant shows you when it is happy!",
+  timeLimit = 120, GOOD = 0.75, HOLD = 0.8, ZONE = 0.09,
 })
 P.spectrum = Tuner
 
@@ -156,14 +156,18 @@ function Tuner:setup()
   self.hold = 0
 end
 function Tuner:match()
-  local e = math.abs(self.red.value - self.target[1]) + math.abs(self.blue.value - self.target[2])
-  return Base.clamp(1 - e * 2.2, 0, 1)
+  -- inside both green zones = happy; outside it falls off gently
+  local function off(s, target) return math.max(0, math.abs(s.value - target) - self.ZONE) end
+  return Base.clamp(1 - (off(self.red, self.target[1]) + off(self.blue, self.target[2])) * 1.8, 0, 1)
+end
+function Tuner:inZones()
+  return math.abs(self.red.value - self.target[1]) <= self.ZONE and math.abs(self.blue.value - self.target[2]) <= self.ZONE
 end
 function Tuner:progress() return self.state == "won" and 1 or self:match() * 0.8 + 0.2 * self.hold / self.HOLD end
 
 function Tuner:update(dt)
   if not self:tick(dt) then return end
-  if self:match() >= self.GOOD then
+  if self:inZones() then
     self.hold = self.hold + dt
     if self.hold >= self.HOLD then self:win("Perfect light recipe! The plants grow at top speed.") end
   else
@@ -195,16 +199,20 @@ function Tuner:draw(t)
   lg.setColor(r * 0.9, 0.15, b * 0.9, 0.35); lg.polygon("fill", 520, 175, 760, 175, 860, 430, 420, 430)
   lg.setBlendMode("alpha")
   T.box(500, 160, 280, 24, C.metalDark, 8, 3)
-  Base.sprite("crop_plant", 640, 330, 230)
+  Base.sprite("crop_plant", 640, 330, 170 + 70 * m + (self:inZones() and 5 * math.sin(t * 10) or 0))
+  if m < 0.6 then lg.setColor(0.35, 0.25, 0.1, 0.45 * (1 - m)); lg.ellipse("fill", 640, 300, 90, 80) end -- a sad, brownish plant
   -- leaves glow green when the recipe matches
   lg.setBlendMode("add"); lg.setColor(0.3, 1, 0.3, 0.5 * m * m); lg.circle("fill", 640, 290, 120 + 6 * math.sin(t * 4)); lg.setBlendMode("alpha")
-  Base.drawSlider(self.red)
-  Base.drawSlider(self.blue)
+  Base.drawSlider(self.red); Base.sliderZone(self.red, self.target[1], self.ZONE); Base.drawKnob(self.red)
+  Base.drawSlider(self.blue); Base.sliderZone(self.blue, self.target[2], self.ZONE); Base.drawKnob(self.blue)
+  if self.state == "play" then
+    Base.sliderHint(self.red, self.target[1], self.ZONE, t); Base.sliderHint(self.blue, self.target[2], self.ZONE, t)
+  end
   -- growth meter
-  T.meter(900, 260, 180, 14, m, m >= self.GOOD and C.good or C.caution)
+  T.meter(900, 260, 180, 14, m, self:inZones() and C.good or C.caution)
   Base.text("LEAF GLOW", 900, 230, 180, 15, C.cyanLight)
-  Base.text(m >= self.GOOD and "HOLD IT!" or (m > 0.5 and "Almost..." or "Keep tuning"), 900, 286, 180, 18,
-    m >= self.GOOD and C.good or C.offWhite)
+  Base.text(self:inZones() and "PERFECT!" or (m > 0.5 and "Almost..." or "Keep going"), 900, 286, 180, 22,
+    self:inZones() and C.good or C.offWhite)
   T.meter(900, 330, 180, 8, self.hold / self.HOLD, C.good)
 end
 

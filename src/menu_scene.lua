@@ -104,11 +104,11 @@ end
 Menu.INTRO = "Welcome to the Moon base, Vulcan! Keep the habitat alive: every machine is connected, just like on a real space station."
 Menu.STEPS = {
   { "health", { 1, 0.3, 0.37, 1 }, "Start in the Crew Quarters: eat, use the bathroom and sleep." },
-  { "clean", { 0.66, 0.96, 1, 1 }, "Each level opens a new room and a new system to look after." },
+  { "clean", { 0.66, 0.96, 1, 1 }, "Every day opens a new room and a new system to look after." },
   { "air", { 0.56, 0.89, 1, 1 }, "Every machine has a mini-game: win it to make the machine work." },
   { "water", { 0.25, 0.66, 1, 1 }, "Locked rooms are run by Mission Control until you reach them." },
-  { "power", { 1, 0.82, 0.25, 1 }, "Watch air, water and battery at the top of the screen." },
-  { "radiation", { 1, 0.85, 0.3, 1 }, "At Level 8 a solar storm comes: pile Moon soil as shields!" },
+  { "sun", { 1, 0.82, 0.25, 1 }, "Free time? Explore the Moon: do jobs outside and find rocks!" },
+  { "radiation", { 1, 0.85, 0.3, 1 }, "On Day 8 a solar storm comes: pile Moon soil as shields!" },
 }
 
 local function buttonRect(b)
@@ -158,6 +158,9 @@ function Menu:toggleAt(x, y)
 end
 
 function Menu:onSpeaker(x, y)
+  -- the briefing card is drawn bigger on phones (see _drawBriefing)
+  local u = require("src.ui.layout").ui
+  x, y = (x - 640) / u + 640, (y - 360) / u + 360
   local sp = self.speaker
   return (x - sp.x) ^ 2 + (y - sp.y) ^ 2 <= sp.r * sp.r
 end
@@ -210,7 +213,7 @@ end
 
 function Menu:_drawBackground()
   local lg = love.graphics
-  Theme.set(C.space); lg.rectangle("fill", 0, 0, W, H)
+  Theme.set(C.space); lg.rectangle("fill", require("src.ui.layout").full())
   for _, s in ipairs(self.stars) do
     local img = self.starImgs[s.frame]
     if img then
@@ -255,7 +258,9 @@ function Menu:draw()
     local saved = self.savedLevel and self.savedLevel()
     if saved then
       local lv = require("src.mission_state").LEVELS[saved]
-      Theme.outlinedText(string.format("SAVED GAME: CONTINUE AT LEVEL %d - %s", saved, lv and lv.name or ""),
+      local free = self.savedFree and self.savedFree()
+      Theme.outlinedText(free and string.format("SAVED GAME: FREE PLAY - DAY %d", free)
+        or string.format("SAVED GAME: CONTINUE AT DAY %d - %s", saved, lv and lv.name or ""),
         0, 326, W, "center", C.caution, C.ink, Theme.font(19))
     end
     for _, b in ipairs(self.buttons) do
@@ -294,7 +299,10 @@ end
 
 function Menu:_drawBriefing()
   local lg = love.graphics
-  Theme.set(C.spaceDeep, 0.55); lg.rectangle("fill", 0, 0, W, H)
+  local Layout = require("src.ui.layout")
+  Theme.set(C.spaceDeep, 0.55); lg.rectangle("fill", Layout.full())
+  -- on phones the card is drawn bigger (from the centre), like the mini-games
+  lg.push(); lg.translate(640, 360); lg.scale(Layout.ui); lg.translate(-640, -360)
   local x, y, w, h = 190, 70, 900, 580
   Theme.panel(x, y, w, h, { cut = 24, fill = C.space, alpha = 0.96, lineWidth = 3 })
   Theme.outlinedText("MISSION BRIEFING", x, y + 22, w, "center", C.cyan, C.ink, Theme.font(34))
@@ -315,11 +323,14 @@ function Menu:_drawBriefing()
     lg.printf(s[3], bx + 66, by + 14, 310, "left")
   end
   lg.setFont(Theme.font(17)); Theme.set(C.cyanLight)
-  lg.printf("Walk: arrows or WASD   Sprint: hold Shift   Use a machine: walk close + click (or E)   Follow the arrow!",
+  -- phones show the touch controls, computers the keys
+  lg.printf(self.touch and "Walk: drag the MOVE stick   Run: hold RUN   Jump: tap JUMP   Use a machine: walk close + tap USE"
+    or "Walk: arrows or WASD   Run: hold Shift   Jump: Space   Use a machine: walk close + click (or E)",
     x, y + 430, w, "center")
   Theme.panel(x + w / 2 - 190, y + 480, 380, 58, { cut = 14, fill = C.cyanMid, edge = C.cyan, lineWidth = 3 })
-  Theme.outlinedText("CLICK TO BEGIN", x + w / 2 - 190, y + 494, 380, "center", C.cyan, C.ink,
+  Theme.outlinedText(self.touch and "TAP TO BEGIN" or "CLICK TO BEGIN", x + w / 2 - 190, y + 494, 380, "center", C.cyan, C.ink,
     Theme.font(28))
+  lg.pop()
 end
 
 return Menu

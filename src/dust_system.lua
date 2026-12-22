@@ -216,19 +216,19 @@ DustSystem.COLORS = {
 
 DustSystem.FAILURE_MESSAGE = "The cabin was too dusty for too long. Dust can make astronauts "
   .. "cough and can break machines. Mission Control needs you to clean your suit "
-  .. "before coming inside and use the Trace Air Cleaner."
+  .. "before coming inside and use the Dust Filter Unit."
 
 local CABIN_TEXT = {
   clean = "The cabin is clean.",
   caution = "Cabin Cleanliness is dropping. Check for dust.",
   danger = "Dust warning! Dust can make astronauts cough and clog machines. "
-    .. "Use the Trace Air Cleaner!",
+    .. "Use the Dust Filter Unit!",
 }
 
 local SUIT_TEXT = {
   clean = "Your suit is clean.",
-  caution = "Your suit is a little dusty. Use the Suit Dust-Off!",
-  danger = "Your suit is very dusty! Use the Suit Dust-Off before going inside!",
+  caution = "Dust on your suit! Use the Brush Station.",
+  danger = "Dust all over your suit! Use the Brush Station before going inside!",
 }
 
 -- timeLeft: seconds on the shared emergency timer (from the coordinator).
@@ -249,7 +249,7 @@ function DustSystem:getFeedback(timeLeft)
   }
   if self.cabinStatus == S.CRITICAL then
     fb.timeLeft = timeLeft
-    fb.cabinMessage = "EMERGENCY! Too much dust in the cabin! Use the Trace Air Cleaner!"
+    fb.cabinMessage = "EMERGENCY! Too much dust in the cabin! Use the Dust Filter Unit!"
     if timeLeft then
       fb.cabinMessage = fb.cabinMessage .. string.format(" %d seconds left!", math.ceil(timeLeft))
     end
