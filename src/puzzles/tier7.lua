@@ -18,7 +18,7 @@ local NAMES = { "red", "blue", "yellow" }
 local Breaker = Base.extend({
   system = "POWER SYSTEM - BREAKER CABINET", title = "Grid Load Reroute",
   hint = "Drag each cut cable to the socket of the SAME colour. Steer around the sparking live wires!",
-  timeLimit = 55, MAX_MISTAKES = 3, LEFT_X = 300, RIGHT_X = 980, ROWS = { 230, 350, 470 },
+  timeLimit = 120, MAX_MISTAKES = 4, LEFT_X = 300, RIGHT_X = 980, ROWS = { 230, 350, 470 },
 })
 P.breaker = Breaker
 
@@ -200,27 +200,30 @@ end
 ------------------------------------------------------------------------------
 local Osc = Base.extend({
   system = "POWER SYSTEM - DISTRIBUTION UNIT", title = "Wattage Stabilizer",
-  hint = "Drag the AMPLITUDE and FREQUENCY sliders until the two waves match. Keep wattage above 70%!",
-  timeLimit = 40, GOOD = 70, HOLD = 1.5,
+  hint = "Make your GREEN wave the same as the YELLOW wave. Drag both sliders into the green zones!",
+  timeLimit = 120, GOOD = 70, HOLD = 0.8, ZONE = 0.08,
   SCREEN = { x = 300, y = 170, w = 680, h = 230 },
 })
 P.oscillo = Osc
 
 function Osc:setup()
-  self.amp = Base.Slider.new(420, 470, 360, 0.15, false, { 0.36, 0.9, 0.5, 1 }, "AMPLITUDE")
-  self.freq = Base.Slider.new(420, 540, 360, 0.9, false, { 1, 0.85, 0.3, 1 }, "FREQUENCY")
+  self.amp = Base.Slider.new(420, 470, 360, 0.15, false, { 0.36, 0.9, 0.5, 1 }, "HEIGHT")
+  self.freq = Base.Slider.new(420, 540, 360, 0.9, false, { 1, 0.85, 0.3, 1 }, "SPEED")
   self.target = { 0.3 + self:rand() * 0.55, 0.2 + self:rand() * 0.6 }
   self.hold = 0
 end
 function Osc:wattage()
-  local e = math.abs(self.amp.value - self.target[1]) + math.abs(self.freq.value - self.target[2])
-  return Base.clamp(100 * (1 - e * 3), 0, 100)
+  local function off(s, target) return math.max(0, math.abs(s.value - target) - self.ZONE) end
+  return Base.clamp(100 * (1 - (off(self.amp, self.target[1]) + off(self.freq, self.target[2])) * 2), 0, 100)
+end
+function Osc:inZones()
+  return math.abs(self.amp.value - self.target[1]) <= self.ZONE and math.abs(self.freq.value - self.target[2]) <= self.ZONE
 end
 function Osc:progress() return self.state == "won" and 1 or self:wattage() / 100 end
 
 function Osc:update(dt)
   if not self:tick(dt) then return end
-  if self:wattage() >= self.GOOD then
+  if self:inZones() then
     self.hold = self.hold + dt
     if self.hold >= self.HOLD then self:win(string.format("Waves locked! Wattage steady at %d%%.", math.floor(self:wattage()))) end
   else self.hold = 0 end
@@ -268,8 +271,11 @@ function Osc:draw(t)
   lg.setLineWidth(1)
   Base.text("TARGET", sc.x + 10, sc.y + 8, 120, 13, C.caution, "left")
   Base.text("YOUR WAVE", sc.x + 10, sc.y + 26, 120, 13, C.good, "left")
-  Base.drawSlider(self.amp)
-  Base.drawSlider(self.freq)
+  Base.drawSlider(self.amp); Base.sliderZone(self.amp, self.target[1], self.ZONE); Base.drawKnob(self.amp)
+  Base.drawSlider(self.freq); Base.sliderZone(self.freq, self.target[2], self.ZONE); Base.drawKnob(self.freq)
+  if self.state == "play" then
+    Base.sliderHint(self.amp, self.target[1], self.ZONE, t); Base.sliderHint(self.freq, self.target[2], self.ZONE, t)
+  end
   local w = self:wattage()
   Base.text("WATTAGE", 880, 450, 200, 15, C.cyanLight)
   Base.text(string.format("%d%%", math.floor(w)), 880, 470, 200, 40, w >= self.GOOD and C.good or C.critical)

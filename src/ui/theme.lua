@@ -49,6 +49,19 @@ Theme.STATUS = { good = Theme.C.good, clean = Theme.C.good, caution = Theme.C.ca
 ------------------------------------------------------------------------------
 local fontCache = {}
 local fontData
+-- Fonts are drawn this many real pixels per virtual pixel (the screen's
+-- scale x the station zoom), so text is sharp at any screen size.
+Theme.pixelScale = 1
+local arabicCache = {}
+
+function Theme.setPixelScale(k)
+  k = math.max(1, k or 1)
+  if math.abs(k - Theme.pixelScale) < 0.01 then return false end
+  Theme.pixelScale = k
+  for key in pairs(fontCache) do fontCache[key] = nil end
+  for key in pairs(arabicCache) do arabicCache[key] = nil end
+  return true
+end
 
 local function loadFontData()
   if fontData ~= nil then return fontData end
@@ -61,6 +74,12 @@ local function loadFontData()
       if ok then fontData = data; break end
     end
   end
+  -- phones and browsers have no Bahnschrift: use the game's own font
+  -- (Tajawal Bold, shipped in assets/fonts) instead of LOVE's plain default
+  if not fontData and love.filesystem.getInfo("assets/fonts/Tajawal-Bold.ttf") then
+    local ok, data = pcall(love.filesystem.newFileData, "assets/fonts/Tajawal-Bold.ttf")
+    if ok then fontData = data end
+  end
   return fontData
 end
 
@@ -70,8 +89,8 @@ function Theme.font(size)
   if fontCache[size] then return fontCache[size] end
   local data = loadFontData()
   local ok, f = false, nil
-  if data then ok, f = pcall(love.graphics.newFont, data, size) end
-  if not ok or not f then f = love.graphics.newFont(size) end
+  if data then ok, f = pcall(love.graphics.newFont, data, size, "normal", Theme.pixelScale) end
+  if not ok or not f then f = love.graphics.newFont(size, "normal", Theme.pixelScale) end
   fontCache[size] = f
   fontSize[f] = size
   return f
@@ -81,7 +100,7 @@ end
 -- geometric sans close to the English Bahnschrift. Each Arabic font is sized
 -- so its line height matches the English font it replaces, and it can be
 -- asked for a smaller size (scale) when a phrase must fit the English space.
-local arabicCache, arabicData = {}, nil
+local arabicData = nil
 local function loadArabicData()
   if arabicData ~= nil then return arabicData end
   arabicData = false
@@ -102,7 +121,7 @@ end
 local function newArabic(size)
   local data = loadArabicData()
   if not data then return nil end
-  local ok, f = pcall(love.graphics.newFont, data, math.max(7, size))
+  local ok, f = pcall(love.graphics.newFont, data, math.max(7, size), "normal", Theme.pixelScale)
   return ok and f or nil
 end
 

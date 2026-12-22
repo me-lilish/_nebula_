@@ -51,8 +51,8 @@ function Audio.isFootContact(phase) return phase == 0 or phase == 2 end
 local function isBad(status) return status == "danger" or status == "critical" end
 
 -- "ambient" | "tension" | "crisis"
-function Audio.musicState(ls)
-  if ls.missionFailed then return "ambient" end
+function Audio.musicState(ls, room)
+  if ls.missionFailed or (room and room.missionComplete) then return "ambient" end
   if ls.radiation.phase ~= "clear" or ls:isAnyCritical() then return "crisis" end
   if ls.battery < 70 or ls.air.airQuality < 50 or ls.sealedWaste >= 50 or ls.urine >= 50
       or isBad(ls.air.airStatus) or isBad(ls.waterStatus) or isBad(ls.powerStatus)
@@ -105,6 +105,7 @@ Audio.EMITTERS = {
 
 -- Loudness of one emitter heard by Vulcan (0..1)
 function Audio.emitterGain(e, ls, room)
+  if room and room.missionComplete then return 0 end -- the station rests after the win
   local base = e.volume(ls, room)
   if base <= 0 then return 0 end
   if room and room.isRoomLocked and room:isRoomLocked(e.room) then return 0 end
@@ -171,7 +172,7 @@ function Audio:_load()
       end
     end
   end
-  local names = { "sfx_ok", "sfx_error", "sfx_unlock", "sfx_door", "sfx_click", "sfx_hover" }
+  local names = { "sfx_ok", "sfx_error", "sfx_unlock", "sfx_door", "sfx_click", "sfx_hover", "sfx_win" }
   for _, surface in ipairs({ "metal", "rubber", "regolith" }) do
     for i = 1, 3 do names[#names + 1] = "step_" .. surface .. i end
   end
@@ -222,7 +223,7 @@ function Audio:update(dt, room)
     return
   end
   local ls = room.ls
-  self:updateMusic(dt, Audio.musicState(ls))
+  self:updateMusic(dt, Audio.musicState(ls, room))
   -- machine loops
   for _, e in ipairs(Audio.EMITTERS) do
     local gain = Audio.emitterGain(e, ls, room)

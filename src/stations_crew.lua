@@ -83,6 +83,16 @@ return function(LifeSupport)
   ----------------------------------------------------------------------------
   -- Sleep Pod
   ----------------------------------------------------------------------------
+  -- 13:00: a packed lunch, eaten while working (no walking back, no mini-game)
+  function LifeSupport:eatPackedLunch()
+    local c = self.config
+    if self.missionFailed or self.food < c.PACKED_LUNCH_FOOD then return false end
+    self.food = self.food - c.PACKED_LUNCH_FOOD
+    self.human:eat()
+    self:_afterAction()
+    return true
+  end
+
   function LifeSupport:canToggleSleep()
     if self.missionFailed then return false, "mission_failed" end
     if not self.human.isSleeping and self:isAnyCritical() then return false, "emergency" end
@@ -94,7 +104,7 @@ return function(LifeSupport)
   function LifeSupport:toggleSleep()
     local ok, reason = self:canToggleSleep()
     if not ok then return false, reason end
-    if self:fastForwardSleep() then return true, nil, "slept" end
+    if self:fastForwardSleep(self.sleepHours) then return true, nil, "slept" end
     return false, "emergency"
   end
 

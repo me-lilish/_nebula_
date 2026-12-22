@@ -74,6 +74,13 @@ function TTS.speak(text, queue)
   return nil
 end
 
+-- Is there a voice on this device? The phone apps (Android / iOS) have no
+-- voice LOVE can reach, so Read Aloud is greyed out there.
+function TTS.supported()
+  local name = osName()
+  return name == "Web" or name == "Windows" or name == "OS X" or name == "Linux"
+end
+
 function TTS.auto(text, queue)
   if TTS.blocked or not TTS.enabled or not text or text == TTS.last then return end
   TTS.last = text

@@ -18,7 +18,7 @@
     - Stored gases (captured CO2, hydrogen) use abstract gas units (u).
     - Battery, food, fertilizer, sealed waste: 0..100 %.
     - Cabin gases: percent of cabin air (air_config.lua).
-    - Time: real seconds. 1 real second = 10 in-game minutes.
+    - Time: real seconds. 15 real seconds = 1 in-game hour.
 
   Flow (each arrow is a gameplay dependency, following NASA's simplified
   life-support schematic):
@@ -42,8 +42,10 @@ local config = {}
 ------------------------------------------------------------------------------
 -- Time
 ------------------------------------------------------------------------------
-config.REAL_SECONDS_PER_GAME_HOUR = 6  -- [GAME RULE] 1 real second = 10 game minutes
-config.GAME_HOURS_PER_DAY = 24         -- 144 real seconds = 1 game day
+-- [BALANCE] was 6 (a whole day in 2.4 minutes: Vulcan was hungry every 84 s).
+-- Now a waking day is about 4 minutes of walking plus the mini-games.
+config.REAL_SECONDS_PER_GAME_HOUR = 15
+config.GAME_HOURS_PER_DAY = 24         -- 360 real seconds = 1 game day
 config.START_HOUR = 6                  -- [GAME RULE] mission starts at 06:00
 -- Fixed simulation step. Every update is cut into exact steps of this size
 -- (counted in whole microseconds), so one 60 s update gives exactly the same
@@ -56,7 +58,7 @@ config.SLEEP_FAST_FORWARD_HOURS = 8    -- [GAME RULE] eight simulated hours
 ------------------------------------------------------------------------------
 -- [GAME RULE] While ANY condition is critical, one timer counts. It resets to
 -- 0 the moment nothing is critical. At the limit the mission fails.
-config.CRITICAL_TIME_LIMIT = 30.0
+config.CRITICAL_TIME_LIMIT = 45.0  -- [BALANCE] was 30: time to walk across the base
 
 ------------------------------------------------------------------------------
 -- Power: Sun -> solar arrays -> battery -> machines
@@ -103,7 +105,7 @@ config.HYDROGEN_MAX = 30           -- [GAME RULE] extra hydrogen is vented
 ------------------------------------------------------------------------------
 -- Crew water use (the rest of the 50 u/day is meals and toilet hygiene)
 ------------------------------------------------------------------------------
-config.CREW_DRINK_PER_SEC = 25 / 1440 -- [GAME RULE] 25 u per 24-min day
+config.CREW_DRINK_PER_SEC = 25 / 360 -- [GAME RULE] 25 u per game day
 -- [REAL-WORLD RELATIONSHIP] Water a person takes in leaves as urine and as
 -- humidity (breath, sweat) that the cabin collects as condensate.
 config.CREW_URINE_SHARE    = 0.5   -- [GAME RULE] into the bladder (Toilet)
@@ -116,7 +118,7 @@ config.CREW_HUMIDITY_SHARE = 0.45  -- [GAME RULE] condensate -> Water Processor
 -- [REAL-WORLD RELATIONSHIP] Electrolysis splits water into oxygen and
 -- hydrogen. About 1 litre of water a day makes one person's oxygen.
 config.OXYGEN_MAKER_WATER_USE  = 0.5  -- [GAME RULE] process water per use
-config.OXYGEN_MAKER_O2_PERCENT = 1.0  -- [GAME RULE] cabin O2 added per use
+config.OXYGEN_MAKER_O2_PERCENT = 1.5  -- [GAME RULE] cabin O2 added per use (about 3 minutes of breathing)
 config.OXYGEN_MAKER_H2_UNITS   = 1    -- [GAME RULE] hydrogen made per use
 config.OXYGEN_MAKER_POWER_COST = 1    -- [GAME RULE] % battery
 
@@ -158,7 +160,7 @@ config.BRINE_BATCH          = 5       -- [GAME RULE]
 config.BRINE_WATER_FRACTION = 0.8     -- [GAME RULE]
 -- [REAL-WORLD RELATIONSHIP] The Water Processor cleans all collected water
 -- into potable water and process water for the Oxygen Maker.
-config.WATER_PROCESSOR_BATCH = 20     -- [GAME RULE]
+config.WATER_PROCESSOR_BATCH = 30     -- [GAME RULE]
 config.PROCESS_WATER_SHARE   = 0.3    -- [GAME RULE] (spills over if one tank is full)
 
 ------------------------------------------------------------------------------
@@ -179,7 +181,7 @@ config.RECYCLE_POWER_COST    = 1      -- [GAME RULE] Machine Recycler (broken pa
 config.TOILET_HYGIENE_WATER  = 1      -- [GAME RULE] potable water per use -> used water
 config.TOILET_SEAL_POWER_COST = 2     -- [GAME RULE]
 config.SEALED_WASTE_PER_SEAL = 10     -- [GAME RULE] % of sealed-waste storage
-config.HYGIENE_GRACE_SEC     = 120    -- [GAME RULE] full toilet left this long -> hygiene danger
+config.HYGIENE_GRACE_SEC     = 360    -- [GAME RULE] full toilet left this long -> hygiene danger
 
 ------------------------------------------------------------------------------
 -- Food
@@ -189,6 +191,7 @@ config.FOOD_MAX = 100
 config.FOOD_CAUTION_BELOW = 50       -- [GAME RULE]
 config.FOOD_DANGER_BELOW = 20        -- [GAME RULE]
 config.MEAL_FOOD = 8                 -- [GAME RULE] food used per meal
+config.PACKED_LUNCH_FOOD = 4           -- [GAME RULE] a sandwich from the pocket
 config.MEAL_WATER = 2                -- [GAME RULE] potable water for food prep
 config.MEAL_POWER_COST = 0.5         -- [GAME RULE] warming the food
 config.MEAL_MIN_GAP_SEC = 60         -- [GAME RULE] "You just ate!"
@@ -197,7 +200,7 @@ config.MEAL_MIN_GAP_SEC = 60         -- [GAME RULE] "You just ate!"
 -- pumps and lamps. They grow slowly.
 config.GREENHOUSE_GROWTH_PER_SEC = 100 / 360  -- [GAME RULE] 6 real minutes to harvest
 config.GREENHOUSE_WATER_PER_SEC  = 0.005      -- [GAME RULE] potable water
-config.FERTILIZER_USE_PER_SEC    = 0.05       -- [GAME RULE]
+config.FERTILIZER_USE_PER_SEC    = 0.02       -- [GAME RULE]
 config.FERTILIZER_START = 40                  -- [GAME RULE] %
 config.FERTILIZER_MAX = 100
 config.HARVEST_CROPS = 30            -- [GAME RULE] food % per harvest

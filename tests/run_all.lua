@@ -13,9 +13,14 @@ local files = {
   "tests/test_audio.lua",
   "tests/test_puzzles.lua",
   "tests/test_touch.lua",
+  "tests/test_layout.lua",
+  "tests/test_navigator.lua",
   "tests/test_i18n.lua",
   "tests/test_menu.lua",
   "tests/test_save.lua",
+  "tests/test_ending.lua",
+  "tests/test_day.lua",
+  "tests/test_fun.lua",
   "tests/test_walkthrough.lua",
 }
 -- Use the same Lua that is running this script.

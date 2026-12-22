@@ -67,7 +67,7 @@ end
 ------------------------------------------------------------------------------
 -- Layout
 ------------------------------------------------------------------------------
-test("all 19 player-facing stations have child names and technical names", function()
+test("all 20 indoor player-facing stations have child names and technical names", function()
   local r = newRoom()
   local expect = {
     dustoff = "Brush Station", water = "Water Recycler", toilet = "Bathroom Pod",
@@ -75,9 +75,11 @@ test("all 19 player-facing stations have child names and technical names", funct
     greenhouse = "Hydroponic Garden", foodstorage = "Food Cooler", compost = "Composter",
     foodstation = "Food Dispenser", solar = "Solar Array Control", battery = "Battery Bank",
     regolith = "Regolith Hopper", shield = "Shield Holo-Table", sleep = "Bunk Bed", recycle = "Machine Recycler",
-    valves = "Tank Valves", growlight = "Grow-Light Timer",
+    valves = "Tank Valves", vitals = "Health Monitor", growlight = "Grow-Light Timer",
   }
-  eq(#r.machines, 19)
+  local indoor = 0
+  for _, m in ipairs(r.machines) do if not m.outdoor then indoor = indoor + 1 end end
+  eq(indoor, 20); eq(#r.machines, 26, "plus six jobs on the Moon")
   for id, title in pairs(expect) do
     local m = station(r, id)
     if not m then error("missing station " .. id) end
@@ -96,10 +98,53 @@ test("stations do not overlap and each sits inside its room", function()
       end
     end
     local room = Map.roomById(a.room)
-    if not room then error(a.id .. " has no room") end
+    if a.outdoor then
+      if not Map.isOutside(a.x + a.w / 2, a.y + a.h) then error(a.id .. " is not on the Moon") end
+    elseif not room then error(a.id .. " has no room") end
     local cx, cy = a.x + a.w / 2, a.y + a.h - 4
-    if Map.roomAt(cx, cy) ~= room then error(a.id .. " is outside its room " .. room.id) end
+    if not a.outdoor and Map.roomAt(cx, cy) ~= room then error(a.id .. " is outside its room " .. room.id) end
   end
+end)
+-- a child must never have to squeeze past furniture
+test("the floor inside every door is empty (the whole picture, not just its foot)", function()
+  local Layout = require("src.room_layout")
+  local r = newRoom()
+  local things = {}
+  for _, m in ipairs(r.machines) do if not m.outdoor then things[#things + 1] = { m, m.id } end end
+  for _, p in ipairs(Layout.PROPS) do if p.solid then things[#things + 1] = { p, p.room .. " " .. p.sprite } end end
+  local bad = {}
+  for _, d in ipairs(Map.doors) do
+    local room = Map.roomById(d.room)
+    local z = d == Map.outerDoor and { x = d.x + d.w, y = d.y, w = 100, h = d.h } or Layout.doorZone(d, room)
+    for _, t in ipairs(things) do
+      local a = t[1]
+      if a.x + 4 < z.x + z.w and z.x + 4 < a.x + a.w and a.y + 4 < z.y + z.h and z.y + 4 < a.y + a.h then
+        bad[#bad + 1] = string.format("%s stands in the %s door at %d,%d", t[2], d.room, d.x, d.y)
+      end
+    end
+  end
+  if #bad > 0 then error(table.concat(bad, "\n   ")) end
+end)
+test("walkways are wide: a body almost twice as wide as Vulcan reaches every door and machine", function()
+  local r = newRoom()
+  r.vulcan.radius = 38
+  local S, seen, q, h = 12, {}, { { 144, 58 } }, 1 -- starts in the main hall
+  local function key(i, j) return i * 10000 + j end
+  seen[key(144, 58)] = true
+  while q[h] do
+    local c = q[h]; h = h + 1
+    for _, d in ipairs({ { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }) do
+      local i, j = c[1] + d[1], c[2] + d[2]
+      if not seen[key(i, j)] and i > 0 and not r:_blocked(i * S, j * S) then seen[key(i, j)] = true; q[#q + 1] = { i, j } end
+    end
+  end
+  local function reached(test) for _, c in ipairs(q) do if test(c[1] * S, c[2] * S) then return true end end end
+  for _, d in ipairs(Map.doors) do
+    assert(reached(function(x, y) return math.abs(x - d.x - d.w / 2) < 14 and math.abs(y - d.y - d.h / 2) < 14 end), "tight door: " .. d.room .. " " .. d.x .. "," .. d.y)
+  end
+  for _, m in ipairs(r.machines) do if not m.outdoor then
+    assert(reached(function(x, y) r.vulcan.x, r.vulcan.y = x, y; return r:isNear(m) end), "tight way to " .. m.id)
+  end end
 end)
 test("stations follow the team's station layout", function()
   local r = newRoom()
@@ -187,7 +232,7 @@ test("clicking from too far says 'Move Vulcan closer!' and does nothing", functi
   click(r, station(r, "oxygen"))
   eq(r.message, "Move Vulcan closer!"); eq(calls.runOxygenMaker, 0)
 end)
-test("walking with the movement keys reaches the Suit Dust-Off", function()
+test("walking with the movement keys reaches the Brush Station", function()
   local r = newRoom()
   walk(r, "right", 60); walk(r, "up", 20)
   eq(r:isNear(station(r, "dustoff")), true)
@@ -257,7 +302,7 @@ test("Sleep Pod fast-forwards eight simulated hours", function()
   local r = newStillRoom()
   eq(use(r, "sleep"), "Eight hours passed safely. Vulcan feels rested!")
   eq(r.human.isSleeping, false)
-  T.near(r.ls.missionTime, 48)
+  T.near(r.ls.missionTime, 8 * 15)
 end)
 test("radiation warning appears as news in the room", function()
   local r = newStillRoom()
@@ -268,7 +313,7 @@ end)
 ------------------------------------------------------------------------------
 -- Airlock dust flow
 ------------------------------------------------------------------------------
-test("clean entry: Suit Dust-Off, then walk in", function()
+test("clean entry: Brush Station, then walk in", function()
   local r = newStillRoom()
   eq(r.dust.suitDust, DustC.EVA_SUIT_DUST)
   eq(use(r, "dustoff"), "Suit clean! Safe to go in.")
@@ -297,11 +342,13 @@ end)
 test("game over: cause + lesson, stations refuse, Vulcan stops, R restarts", function()
   local r = newRoom(); local calls = spy(r)
   T.setAir(r.ls, 17, 0.04)
-  for _ = 1, 310 do r:update(0.1) end
+  for _ = 1, math.ceil(LSC.CRITICAL_TIME_LIMIT * 10) + 10 do r:update(0.1) end
   eq(r:isOver(), true)
   eq(r.ls.failureCause, "The cabin ran out of safe oxygen.")
   assert(r.ls.failureLesson:find("clean water and power"))
-  use(r, "oxygen"); eq(r.message, Room.TEXT.missionOver); eq(calls.runOxygenMaker, 0)
+  -- the game-over screen covers the station: clicks behind it do nothing
+  eq(r:endScreen(), "over")
+  use(r, "oxygen"); eq(calls.runOxygenMaker, 0)
   local x = r.vulcan.x
   walk(r, "right", 20); eq(r.vulcan.x, x)
   r:keypressed("r")

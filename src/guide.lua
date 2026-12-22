@@ -21,19 +21,32 @@ function Guide.next(ls)
   -- Getting inside first
   if not dust.hasEnteredCabin then
     if dust.suitDust > 0 then
-      add("tip", "dustoff", "Clean your dusty suit at the Suit Dust-Off")
+      add("tip", "dustoff", "Clean your dusty suit at the Brush Station")
     else
       add("tip", "entrance", "Walk through the door into the habitat")
     end
   end
 
+  -- Radiation first: the storm is the one problem with a hard deadline, so
+  -- it beats other jobs of the same urgency (real emergencies still win)
+  if rad.phase ~= "clear" and rad.sections.crew and not rad.sections.crew.shielded then
+    local level = rad.phase == "storm" and "critical" or "danger"
+    if rad.loadedUnits > 0 then
+      add(level, "shield", "Storm coming: place the shields at the Shield Holo-Table!")
+    else
+      add(level, "regolith", "Storm coming: load Moon soil at the Regolith Hopper!")
+    end
+  elseif rad.phase == "warning" and rad:deployedUnits() < #rad.order and rad:unitsLeft() + rad.loadedUnits > 0 then
+    add("caution", rad.loadedUnits > 0 and "shield" or "regolith", "Shield the rest of the habitat before the storm")
+  end
+
   -- Air
   if air.o2Status == "critical" or air.o2Status == "danger" then
     if air.oxygenPercent < 21 then -- (too MUCH oxygen needs no machine: it falls by itself)
-      add(air.o2Status == "critical" and "critical" or "danger", "oxygen", "Make oxygen at the Oxygen Maker!")
+      add(air.o2Status == "critical" and "critical" or "danger", "oxygen", "Make oxygen at the Oxygen Generator!")
     end
   elseif air.o2Status == "caution" and air.oxygenPercent < 21 then
-    add("caution", "oxygen", "Oxygen is dropping: use the Oxygen Maker")
+    add("caution", "oxygen", "Oxygen is dropping: use the Oxygen Generator")
   end
   if air.co2Status == "critical" or air.co2Status == "danger" then
     local level = air.co2Status
@@ -70,25 +83,13 @@ function Guide.next(ls)
     add("caution", "solar", "Re-aim the solar panels for more power")
   end
 
-  -- Radiation
-  if rad.phase ~= "clear" and rad.sections.crew and not rad.sections.crew.shielded then
-    local level = rad.phase == "storm" and "critical" or "danger"
-    if rad.loadedUnits > 0 then
-      add(level, "shield", "Storm coming: place the shields at the Shield Holo-Table!")
-    else
-      add(level, "regolith", "Storm coming: load Moon soil at the Regolith Hopper!")
-    end
-  elseif rad.phase == "warning" and rad:deployedUnits() < #rad.order and rad:unitsLeft() + rad.loadedUnits > 0 then
-    add("caution", rad.loadedUnits > 0 and "shield" or "regolith", "Shield the rest of the habitat before the storm")
-  end
-
   -- Human needs
   if h:isCritical() then add("critical", "foodstation", "Vulcan is very weak: eat and rest!") end
   local hunger, bath = h:hungerStatus(), h:bathroomStatus()
   if hunger ~= "ok" then add(hunger == "danger" and "danger" or "caution", "foodstation", "Vulcan is hungry: eat at the Food Dispenser") end
   if bath ~= "ok" then add(bath == "danger" and "danger" or "caution", "toilet", "Vulcan needs the Bathroom Pod") end
   if h:isFatigued() or (not ls:isSunUp() and h:sleepInLastDay() < h.config.SLEEP_TARGET_SEC) then
-    add(h:isFatigued() and "caution" or "tip", "sleep", "Time to sleep in the bunk bed")
+    add(h:isFatigued() and "caution" or "tip", "sleep", "Time to sleep in the Bunk Bed")
   end
 
   -- Dust

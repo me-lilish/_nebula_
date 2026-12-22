@@ -16,11 +16,11 @@ local Base = require("src.puzzles.base")
 local PuzzleManager = {}
 PuzzleManager.__index = PuzzleManager
 
-PuzzleManager.RESULT_SECONDS = 1.8  -- the result card closes by itself after this
+PuzzleManager.RESULT_SECONDS = 2.4  -- the result card closes by itself after this
 
 -- id -> puzzle class (each tier module returns { id = class, ... })
 PuzzleManager.REGISTRY = {}
-for _, mod in ipairs({ "tier1", "tier2", "tier3", "tier4", "tier5", "tier6", "tier7", "tier8" }) do
+for _, mod in ipairs({ "tier1", "tier2", "tier3", "tier4", "tier5", "tier6", "tier7", "tier8", "outdoor" }) do
   for id, cls in pairs(require("src.puzzles." .. mod)) do
     if type(cls) == "table" and cls.title then -- skip helper functions
       cls.id = id

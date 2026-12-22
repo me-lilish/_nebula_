@@ -21,8 +21,29 @@ Vulcan.FRAME_TIME = 0.14  -- seconds per walk frame (at walking speed)
 Vulcan.SPRINT = 1.7       -- Shift: sprint speed multiplier
 Vulcan.STILL_GRACE = 0.12 -- s of "no progress" before the legs stop (no flicker on walls)
 
+-- [REAL-WORLD] Moon gravity is about 1/6 of Earth's: jumps are slow and high.
+-- (inside, Vulcan pushes off gently: the ceiling is low)
+Vulcan.GRAVITY = 320
+Vulcan.JUMP_OUTSIDE, Vulcan.JUMP_INSIDE = 240, 140
+
 function Vulcan.new(x, y)
-  return setmetatable({ x = x, y = y, radius = Vulcan.RADIUS, facing = -1, moving = false, anim = 0 }, Vulcan)
+  return setmetatable({ x = x, y = y, radius = Vulcan.RADIUS, facing = -1, moving = false, anim = 0, z = 0, vz = 0 }, Vulcan)
+end
+
+-- Jumping only lifts the picture: walls and walking work as always.
+function Vulcan:airborne() return self.z > 0 or self.vz > 0 end
+function Vulcan:jump(speed)
+  if self:airborne() then return false end
+  self.vz = speed or Vulcan.JUMP_INSIDE
+  return true
+end
+-- returns true in the moment of landing
+function Vulcan:updateJump(dt)
+  if not self:airborne() then return false end
+  self.z = self.z + self.vz * dt - 0.5 * Vulcan.GRAVITY * dt * dt
+  self.vz = self.vz - Vulcan.GRAVITY * dt
+  if self.z <= 0 then self.z, self.vz = 0, 0 return true end
+  return false
 end
 
 -- isDown(key) -> boolean (love.keyboard.isDown in the game, a stub in tests)
@@ -63,7 +84,9 @@ function Vulcan:stepAnimation()
   local really = d > 0.01
   if really then self.stillTime = 0 else self.stillTime = (self.stillTime or 0) + (self.lastDt or 0) end
   self.moving = really or (self.wantsToMove and self.stillTime < Vulcan.STILL_GRACE) or false
-  if really then
+  if self:airborne() then
+    self.anim = self.baseAnim or self.anim -- (the legs rest in the air)
+  elseif really then
     self.anim = (self.baseAnim or self.anim) + d / Vulcan.SPEED
   elseif not self.moving then
     self.anim = 0
@@ -93,8 +116,9 @@ function Vulcan:draw()
   local lg = love.graphics
   local imgs = loadImages()
   -- soft shadow on the floor
-  lg.setColor(0, 0, 0, 0.25)
-  lg.ellipse("fill", self.x, self.y + self.radius - 4, self.radius * 1.1, 7)
+  local up = 1 - math.min(0.55, self.z / 200) -- the shadow stays on the ground and shrinks
+  lg.setColor(0, 0, 0, 0.25 * up)
+  lg.ellipse("fill", self.x, self.y + self.radius - 4, self.radius * 1.1 * up, 7 * up)
   if imgs then
     local img = imgs.idle
     if self.moving then
@@ -104,7 +128,7 @@ function Vulcan:draw()
     local sx = (self.moving and self.facing > 0) and -s or s
     lg.setColor(1, 1, 1)
     -- feet at the bottom of the collision circle
-    lg.draw(img, self.x, self.y + self.radius, 0, sx, s, img:getWidth() / 2, img:getHeight())
+    lg.draw(img, self.x, self.y + self.radius - self.z, 0, sx, s, img:getWidth() / 2, img:getHeight())
     return
   end
   -- Fallback: simple drawn astronaut

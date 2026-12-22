@@ -35,7 +35,7 @@ end
 local Mix = Base.extend({
   system = "AIR SYSTEM - CO2 SCRUBBER", title = "Chemical Absorbent Mix",
   hint = "Load the canisters into the scrubber in the SAME order as the chart on the wall.",
-  timeLimit = 45, LENGTH = 5, MAX_MISTAKES = 3,
+  timeLimit = 120, LENGTH = 4, MAX_MISTAKES = 4,
 })
 P.chemmix = Mix
 Mix.CANISTERS = CANISTERS
@@ -57,8 +57,7 @@ function Mix:load(key)
     self.loaded[#self.loaded + 1] = key
     if #self.loaded == self.LENGTH then self:win("Scrubber packed! CO2 drops below 0.5% - easy breathing.") end
   else
-    self.mistakes = self.mistakes + 1
-    self.loaded = {}
+    self.mistakes = self.mistakes + 1 -- (what is already loaded stays loaded)
     self.flash = 0.5
     if self.mistakes >= self.MAX_MISTAKES then self:lose("Wrong chemical mix - the scrubber clogged!") end
   end
@@ -86,8 +85,11 @@ function Mix:draw(t)
   T.box(170, 160, 330, 120, T.hex("#0B1830"), 10, 3)
   Base.text("ATMOSPHERE CHART - LOAD ORDER", 170, 168, 330, 13, C.cyanLight)
   for i, k in ipairs(self.sequence) do
-    local cx = 205 + (i - 1) * 62
+    local cx = 215 + (i - 1) * 78
     local done = i <= #self.loaded
+    if i == #self.loaded + 1 and self.state == "play" then -- this one is next
+      T.set(C.caution, 0.6 + 0.4 * math.sin(t * 7)); lg.setLineWidth(5); lg.circle("line", cx, 230, 29); lg.setLineWidth(1)
+    end
     lg.setColor(CANISTERS[k].color); lg.circle("fill", cx, 230, 20)
     T.set(C.ink); lg.setLineWidth(3); lg.circle("line", cx, 230, 20); lg.setLineWidth(1)
     if done then T.set(C.white); lg.setLineWidth(4); lg.line(cx - 9, 230, cx - 2, 238, cx + 11, 220); lg.setLineWidth(1) end
@@ -121,93 +123,92 @@ function Mix:draw(t)
 end
 
 ------------------------------------------------------------------------------
--- 21% O2 Sweet Spot: two valves; O2 share must sit at 21% AND the total
--- pressure must stay in the green, while the needles wobble.
+-- Just the Right Air: two big buttons add or let out oxygen. Keep the gauge
+-- in the green while Vulcan takes five breaths (breathing uses oxygen up, so
+-- it slowly sinks). Vulcan shows how the air feels.
 ------------------------------------------------------------------------------
 local Gas = Base.extend({
-  system = "AIR SYSTEM - GAS MIX", title = "21% O2 Sweet Spot",
-  hint = "Drag the OXYGEN and NITROGEN valves: O2 must read 21% and the pressure must stay green. Hold it!",
-  timeLimit = 40, HOLD = 2.0, O2_LO = 20.4, O2_HI = 21.6, P_LO = 0.85, P_HI = 1.15,
+  system = "AIR SYSTEM - OXYGEN", title = "Just the Right Air",
+  hint = "Click + or - to keep the oxygen in the GREEN zone while Vulcan takes 5 breaths!",
+  LO = 18, HI = 24, TOP = 36, STEP = 3, USE = 0.9, BREATH = 1.2, GOAL = 5,
+  PLUS = { x = 860, y = 210, w = 230, h = 120 }, MINUS = { x = 860, y = 370, w = 230, h = 120 },
 })
 P.gasmix = Gas
 
 function Gas:setup()
-  self.o2 = Base.Slider.new(420, 210, 300, 0.7, true, { 0.55, 0.9, 1, 1 }, "OXYGEN")
-  self.n2 = Base.Slider.new(560, 210, 300, 0.3, true, { 0.65, 0.7, 0.85, 1 }, "NITROGEN")
-  self.hold = 0
+  self.o2 = self:rand() < 0.65 and 8 or 32
+  self.breaths, self.breathTime = 0, 0
 end
-function Gas:pressure() return self.o2.value + self.n2.value end
-function Gas:o2Percent()
-  local total = self:pressure()
-  local wobble = 0.3 * math.sin(self.time * 2.3) + 0.15 * math.sin(self.time * 5.1)
-  if total <= 0.001 then return 0 end
-  return 100 * self.o2.value / total + wobble
-end
-function Gas:ok()
-  local o, p = self:o2Percent(), self:pressure()
-  return o >= self.O2_LO and o <= self.O2_HI and p >= self.P_LO and p <= self.P_HI
-end
-function Gas:progress()
-  local e = math.abs(self:o2Percent() - 21) / 21
-  return self.state == "won" and 1 or Base.clamp(1 - e * 3, 0, 1) * 0.7 + 0.3 * self.hold / self.HOLD
-end
-
+function Gas:ok() return self.o2 >= self.LO and self.o2 <= self.HI end
+function Gas:progress() return self.state == "won" and 1 or (self.breaths + self.breathTime / self.BREATH) / self.GOAL end
 function Gas:update(dt)
   if not self:tick(dt) then return end
+  self.o2 = math.max(2, self.o2 - self.USE * dt)
   if self:ok() then
-    self.hold = self.hold + dt
-    if self.hold >= self.HOLD then self:win("Locked at 21% oxygen - just like the air on Earth!") end
-  else self.hold = 0 end
+    self.breathTime = self.breathTime + dt
+    if self.breathTime >= self.BREATH then
+      self.breathTime, self.breaths = 0, self.breaths + 1
+      if self.breaths >= self.GOAL then self:win("Just right! About 21% oxygen, like the air on Earth.") end
+    end
+  end
 end
-function Gas:mousepressed(x, y) Base.mousepressed(self, x, y); if not self.o2:press(x, y) then self.n2:press(x, y) end end
-function Gas:mousemoved(x, y) Base.mousemoved(self, x, y); self.o2:move(x, y); self.n2:move(x, y) end
-function Gas:mousereleased(x, y) Base.mousereleased(self, x, y); self.o2:release(); self.n2:release() end
+function Gas:change(d) if self.state == "play" then self.o2 = Base.clamp(self.o2 + d, 2, self.TOP) end end
+function Gas:mousepressed(x, y)
+  Base.mousepressed(self, x, y)
+  if Base.inside(x, y, self.PLUS) then self:change(self.STEP) elseif Base.inside(x, y, self.MINUS) then self:change(-self.STEP) end
+end
 function Gas:keypressed(k)
-  local s = 0.01
-  if k == "up" then self.o2.value = Base.clamp(self.o2.value + s, 0, 1)
-  elseif k == "down" then self.o2.value = Base.clamp(self.o2.value - s, 0, 1)
-  elseif k == "right" then self.n2.value = Base.clamp(self.n2.value + s, 0, 1)
-  elseif k == "left" then self.n2.value = Base.clamp(self.n2.value - s, 0, 1) end
+  if k == "up" or k == "right" or k == "=" then self:change(self.STEP) elseif k == "down" or k == "left" or k == "-" then self:change(-self.STEP) end
 end
 function Gas:solve()
-  self.o2.value, self.n2.value = 0.21, 0.79
-  self.time = 0 -- needles at rest
-  for _ = 1, 30 do self:update(self.HOLD / 25) end
+  while self.state == "play" do self.o2 = 21; self:update(0.1) end
 end
 
 function Gas:draw(t)
   local T = require("src.ui.theme")
   local C, lg = T.C, love.graphics
-  Base.drawSlider(self.o2)
-  Base.drawSlider(self.n2)
-  -- digital O2 bar meter
-  local o = self:o2Percent()
-  local x, y, w, h = 720, 200, 360, 70
-  T.box(x - 8, y - 8, w + 16, h + 16, C.metalDark, 10, 3)
-  T.set(T.hex("#071222")); lg.rectangle("fill", x, y, w, h, 6, 6)
-  local segs = 30
-  for i = 0, segs - 1 do
-    local v = (i + 0.5) / segs * 40 -- 0..40 %
-    local lit = v <= o
-    local col = (v >= self.O2_LO and v <= self.O2_HI) and C.good or (v < 19.5 and C.water or (v > 23.5 and C.critical or C.caution))
-    if lit then T.set(col) else T.set(col, 0.15) end
-    lg.rectangle("fill", x + 6 + i * (w - 12) / segs, y + 10, (w - 12) / segs - 3, h - 20, 2, 2)
+  local x, y, w, h = 250, 180, 64, 340
+  local lo, hi = self.LO / self.TOP, self.HI / self.TOP
+  Base.tube(x, y, w, h, { { 0, lo, T.hex("#4FA8FF") }, { lo, hi, T.hex("#58D977") }, { hi, 1, T.hex("#FF6B5E") } }, self.o2 / self.TOP)
+  Base.text("OXYGEN", x - 40, y - 34, w + 80, 18, C.cyanLight)
+  Base.text(string.format("%d%%", math.floor(self.o2 + 0.5)), x - 40, y + h + 14, w + 80, 26, self:ok() and C.good or C.white)
+  local lx = x + w + 24
+  Base.text("TOO MUCH", lx, y + h * (1 - hi) / 2 - 10, 130, 17, T.hex("#FF8A7F"), "left")
+  Base.text("JUST RIGHT", lx, y + h * (1 - (lo + hi) / 2) - 11, 130, 19, C.good, "left")
+  Base.text("TOO LITTLE", lx, y + h * (1 - lo / 2) - 10, 130, 17, T.hex("#7FC0FF"), "left")
+  -- Vulcan: breathing, sleepy or dizzy
+  local vx, vy = 640, 510
+  local img = require("src.assets").image("assets/vulcan_idle.png")
+  local ok, low = self:ok(), self.o2 < self.LO
+  if img then
+    local s = 270 / img:getHeight()
+    local breathe = ok and 1 + 0.03 * math.sin(self.breathTime / self.BREATH * 2 * math.pi) or 1
+    local lean = low and 0.16 or (not ok and math.sin(t * 9) * 0.07 or 0)
+    lg.setColor(1, 1, 1); lg.draw(img, vx, vy, lean, s * breathe, s * breathe, img:getWidth() / 2, img:getHeight())
   end
-  local zx = x + 6 + (21 / 40) * (w - 12)
-  T.set(C.white); lg.polygon("fill", zx - 8, y - 14, zx + 8, y - 14, zx, y - 2)
-  Base.text(string.format("O2  %.1f%%", o), x, y + h + 12, w, 26, self:ok() and C.good or C.white)
-  -- pressure needle gauge
-  local gx, gy, gr = 900, 455, 72
-  T.set(C.ink); lg.circle("fill", gx, gy, gr + 8)
-  T.set(C.offWhite); lg.circle("fill", gx, gy, gr)
-  local function ang(v) return math.pi * (0.75 + 1.5 * Base.clamp(v / 2, 0, 1)) end
-  T.set(C.good); lg.setLineWidth(10); lg.arc("line", "open", gx, gy, gr - 12, ang(self.P_LO), ang(self.P_HI)); lg.setLineWidth(1)
-  local a = ang(self:pressure() + 0.03 * math.sin(t * 6))
-  T.set(C.critical); lg.setLineWidth(5); lg.line(gx, gy, gx + math.cos(a) * (gr - 10), gy + math.sin(a) * (gr - 10)); lg.setLineWidth(1)
-  T.circle(gx, gy, 9, C.ink, 1)
-  Base.text("PRESSURE", gx - 80, gy + gr + 12, 160, 14, C.cyanLight)
-  T.meter(720, 330, 360, 10, self.hold / self.HOLD, C.good)
-  Base.text("HOLD", 720, 344, 360, 13, C.good)
+  local feel = ok and "Ahh, fresh air!" or (low and "So sleepy..." or "I feel dizzy!")
+  T.set(C.ink); lg.rectangle("fill", vx - 113, 163, 226, 56, 16, 16)
+  T.set(C.offWhite); lg.rectangle("fill", vx - 110, 166, 220, 50, 14, 14); lg.polygon("fill", vx - 12, 215, vx + 12, 215, vx, 232)
+  Base.text(feel, vx - 110, 179, 220, 20, C.ink)
+  if ok then
+    for k = 0, 3 do
+      local q = (t * 0.6 + k / 4) % 1
+      T.set(C.oxygen, 0.8 * (1 - q)); lg.circle("line", vx + 60 + 20 * math.sin(k * 2 + t), 380 - q * 120, 6 + k * 2)
+    end
+  end
+  for i = 1, self.GOAL do
+    T.circle(vx - 88 + (i - 1) * 44, 540, 15, i <= self.breaths and C.good or C.metalDark, 3)
+  end
+  Base.text("BREATHS", vx - 100, 560, 200, 14, C.cyanLight)
+  -- the two buttons; the helpful one pulses
+  for _, b in ipairs({ { self.PLUS, "+ OXYGEN", C.oxygen, low }, { self.MINUS, "- OXYGEN", C.caution, not ok and not low } }) do
+    local r = b[1]
+    if b[4] and self.state == "play" then
+      T.set(C.white, 0.5 + 0.5 * math.sin(t * 7)); lg.setLineWidth(6); lg.rectangle("line", r.x - 9, r.y - 9, r.w + 18, r.h + 18, 18, 18); lg.setLineWidth(1)
+    end
+    Base.button("", r.x, r.y, r.w, r.h, b[3], Base.inside(self.mx, self.my, r))
+    Base.text(b[2], r.x, r.y + r.h / 2 - 16, r.w, 28, C.ink)
+  end
 end
 
 return P

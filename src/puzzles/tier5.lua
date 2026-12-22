@@ -6,29 +6,29 @@
 local Base = require("src.puzzles.base")
 local P = {}
 
-local function drawLeaf(x, y, s, rot)
+local function drawLeaf(x, y, s, rot, a)
   local T = require("src.ui.theme")
   local lg = love.graphics
   lg.push(); lg.translate(x, y); lg.rotate(rot or 0)
-  T.set(T.C.ink); lg.ellipse("fill", 0, 0, 30 * s + 4, 14 * s + 4)
-  T.set(T.hex("#9C8B3C")); lg.ellipse("fill", 0, 0, 30 * s, 14 * s)
-  T.set(T.hex("#6E7A2E")); lg.ellipse("fill", -6 * s, -2 * s, 18 * s, 7 * s)
-  T.set(T.C.ink); lg.setLineWidth(3); lg.line(-30 * s, 0, 38 * s, 0); lg.setLineWidth(1)
+  T.set(T.C.ink, a); lg.ellipse("fill", 0, 0, 30 * s + 4, 14 * s + 4)
+  T.set(T.hex("#9C8B3C"), a); lg.ellipse("fill", 0, 0, 30 * s, 14 * s)
+  T.set(T.hex("#6E7A2E"), a); lg.ellipse("fill", -6 * s, -2 * s, 18 * s, 7 * s)
+  T.set(T.C.ink, a); lg.setLineWidth(3); lg.line(-30 * s, 0, 38 * s, 0); lg.setLineWidth(1)
   lg.pop()
 end
 
-local function drawBolt(x, y, s, rot)
+local function drawBolt(x, y, s, rot, a)
   local T = require("src.ui.theme")
   local lg = love.graphics
   lg.push(); lg.translate(x, y); lg.rotate(rot or 0)
-  T.set(T.C.ink); lg.rectangle("fill", -6 * s - 3, -34 * s, 12 * s + 6, 50 * s, 3, 3)
-  T.set(T.C.metalShade); lg.rectangle("fill", -6 * s, -32 * s, 12 * s, 46 * s)
-  T.set(T.C.metalDark); for k = 0, 4 do lg.rectangle("fill", -6 * s, -28 * s + k * 9 * s, 12 * s, 3 * s) end
+  T.set(T.C.ink, a); lg.rectangle("fill", -6 * s - 3, -34 * s, 12 * s + 6, 50 * s, 3, 3)
+  T.set(T.C.metalShade, a); lg.rectangle("fill", -6 * s, -32 * s, 12 * s, 46 * s)
+  T.set(T.C.metalDark, a); for k = 0, 4 do lg.rectangle("fill", -6 * s, -28 * s + k * 9 * s, 12 * s, 3 * s) end
   local hex = {}
-  for k = 0, 5 do local a = k * math.pi / 3; hex[#hex + 1] = math.cos(a) * 20 * s; hex[#hex + 1] = 22 * s + math.sin(a) * 20 * s end
-  T.set(T.C.ink); lg.setLineWidth(6); lg.polygon("line", hex); lg.setLineWidth(1)
-  T.set(T.C.metal); lg.polygon("fill", hex)
-  T.set(T.C.ink); lg.circle("fill", 0, 22 * s, 6 * s)
+  for k = 0, 5 do local q = k * math.pi / 3; hex[#hex + 1] = math.cos(q) * 20 * s; hex[#hex + 1] = 22 * s + math.sin(q) * 20 * s end
+  T.set(T.C.ink, a); lg.setLineWidth(6); lg.polygon("line", hex); lg.setLineWidth(1)
+  T.set(T.C.metal, a); lg.polygon("fill", hex)
+  T.set(T.C.ink, a); lg.circle("fill", 0, 22 * s, 6 * s)
   lg.pop()
 end
 P.drawLeaf, P.drawBolt = drawLeaf, drawBolt
@@ -39,7 +39,7 @@ P.drawLeaf, P.drawBolt = drawLeaf, drawBolt
 local Compost = Base.extend({
   system = "WASTE SYSTEM - COMPOST", title = "Leaves-to-Compost Toss",
   hint = "Drag dead LEAVES into the moving composter hatch. Drag BOLTS into the scrap bin - never into the composter!",
-  timeLimit = 45, GOAL = 8, MAX_JAMS = 3, LIFE = 5, SPAWN = 0.9,
+  timeLimit = 90, GOAL = 6, MAX_JAMS = 3, LIFE = 9, SPAWN = 0.9,
   SPOTS = { { 230, 330 }, { 330, 300 }, { 280, 410 }, { 380, 390 } },
   BIN = { x = 900, y = 470, w = 180, h = 110 },
 })
@@ -55,7 +55,7 @@ function Compost:hatch() return { x = self.hatchX - 70, y = 230, w = 140, h = 11
 
 function Compost:update(dt)
   if not self:tick(dt) then return end
-  self.hatchX = 720 + math.sin(self.time * 1.1) * 150
+  self.hatchX = 720 + math.sin(self.time * 0.7) * 110
   self.spawn = self.spawn - dt
   if self.spawn <= 0 and #self.items < #self.SPOTS then
     local free
@@ -136,8 +136,7 @@ function Compost:draw(t)
   Base.text("SCRAP BIN", b.x, b.y + 12, b.w, 15, C.caution)
   for _, it in ipairs(self.items) do
     local fade = it == self.held and 1 or math.max(0.3, 1 - math.max(0, it.age - self.LIFE + 1.5) / 1.5)
-    lg.setColor(1, 1, 1, fade)
-    if it.kind == "leaf" then drawLeaf(it.x, it.y, 1, it.rot) else drawBolt(it.x, it.y, 1, it.rot) end
+    if it.kind == "leaf" then drawLeaf(it.x, it.y, 1.3, it.rot, fade) else drawBolt(it.x, it.y, 1.2, it.rot, fade) end
   end
   Base.text(string.format("LEAVES  %d / %d", self.leaves, self.GOAL), 160, 520, 300, 18, C.good)
   for i = 1, self.MAX_JAMS do
@@ -153,7 +152,7 @@ end
 local Salvage = Base.extend({
   system = "WASTE SYSTEM - SALVAGE", title = "Machinery Disassembly",
   hint = "HOLD the plasma cutter on each screw. Then click only the shiny, intact parts!",
-  timeLimit = 50, CUT_TIME = 0.7, MAX_MISTAKES = 2,
+  timeLimit = 100, CUT_TIME = 0.6, MAX_MISTAKES = 2,
   PANEL = { x = 360, y = 180, w = 500, h = 340 },
 })
 P.salvage = Salvage
@@ -248,6 +247,8 @@ local function drawBoard(x, y, burnt)
   for k = 0, 3 do lg.rectangle("fill", x - 26 + k * 15, y - 16, 4, 32) end
   T.set(T.C.ink); lg.rectangle("fill", x - 10, y - 8, 20, 16)
 end
+
+P.drawGear, P.drawBoard = drawGear, drawBoard
 
 function Salvage:draw(t)
   local T = require("src.ui.theme")

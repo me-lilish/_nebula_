@@ -5,6 +5,7 @@
     left half  : floating thumb-stick (walk); push it all the way to run
     USE        : like E - use the nearest machine
     RUN        : hold to sprint (like Shift)
+    JUMP       : like Space
     TABLET     : the mission tablet (like Tab)
     (pause     : the round pause button at the top right, src/ui/hud.lua)
     X          : leave a mini-game (like Esc)
@@ -12,21 +13,23 @@
 
   Logic is pure (virtual 1280 x 720 coordinates) and tested in plain Lua.
 ]]
+local Layout = require("src.ui.layout")
 local Touch = {}
 Touch.__index = Touch
 
-Touch.STICK_RADIUS = 80
+Touch.STICK_RADIUS = 94
 Touch.DEAD = 0.35            -- stick push needed before walking
 Touch.RUN_PUSH = 0.97        -- pushed all the way = run
 -- r = drawn size, hit = touch area. Sized for thumbs: the smallest phone
 -- (iPhone SE in Safari, 568 x 320 points) shows the game at 0.44, so a
 -- 96 px wide target is about 43 points (Apple asks for 44).
 Touch.BUTTONS = {
-  { id = "use", label = "USE", x = 1176, y = 586, r = 64, hit = 64 },
-  { id = "run", label = "RUN", x = 1046, y = 640, r = 48, hit = 50 },
-  { id = "tab", label = "TABLET", x = 1050, y = 512, r = 44, hit = 48 },
+  { id = "use", label = "USE", x = 1172, y = 578, r = 82, hit = 84 },
+  { id = "run", label = "RUN", x = 1012, y = 638, r = 62, hit = 64 },
+  { id = "tab", label = "TABLET", x = 1028, y = 494, r = 60, hit = 62 },
+  { id = "jump", label = "JUMP", x = 1190, y = 422, r = 62, hit = 64 },
 }
-Touch.CLOSE = { x = 1138, y = 92, r = 34, hit = 46 } -- leave a mini-game
+Touch.CLOSE = { x = 1132, y = 98, r = 42, hit = 54 } -- leave a mini-game
 
 function Touch.new()
   return setmetatable({ enabled = false, stick = nil, held = {} }, Touch)
@@ -39,7 +42,8 @@ end
 Touch.hit = hit
 
 function Touch:buttonAt(x, y)
-  for _, b in ipairs(Touch.BUTTONS) do if hit(b, x, y) then return b end end
+  -- the buttons stay at the right edge on wide screens (Layout.RX)
+  for _, b in ipairs(Touch.BUTTONS) do if hit(b, x - Layout.RX, y) then return b end end
   return nil
 end
 
@@ -97,34 +101,46 @@ end
 ------------------------------------------------------------------------------
 -- Drawing
 ------------------------------------------------------------------------------
-function Touch:draw(puzzleOpen)
+function Touch:draw(puzzleOpen, tabletOpen)
   if not self.enabled then return end
   local T = require("src.ui.theme")
   local C, lg = T.C, love.graphics
   lg.push("all")
   if puzzleOpen then
-    local c = Touch.CLOSE
+    -- (mini-games are in the centre group: the X follows their frame)
+    local cx, cy = Layout.fromGroup("center", Touch.CLOSE.x, Touch.CLOSE.y)
+    local c = { x = cx, y = cy, r = Touch.CLOSE.r }
     T.circle(c.x, c.y, c.r, C.critical, 3)
-    lg.setFont(T.font(26)); T.set(C.white); lg.printf("X", c.x - c.r, c.y - 15, c.r * 2, "center")
+    lg.setFont(T.font(34)); T.set(C.white); lg.printf("X", c.x - c.r, c.y - 20, c.r * 2, "center")
+    lg.pop()
+    return
+  end
+  if tabletOpen then -- just the button that closes it
+    local b
+    for _, b0 in ipairs(Touch.BUTTONS) do if b0.id == "tab" then b = b0 end end
+    local x = b.x + Layout.RX
+    T.circle(x, b.y, b.r, C.critical, 3)
+    lg.setFont(T.font(21)); T.set(C.white); lg.printf("CLOSE", x - b.r, b.y - 12, b.r * 2, "center")
     lg.pop()
     return
   end
   -- thumb-stick
   local s = self.stick
-  local bx, by = s and s.ox or 150, s and s.oy or 560
+  local bx, by = s and s.ox or 160, s and s.oy or 520
   T.set(C.space, s and 0.45 or 0.25); lg.circle("fill", bx, by, Touch.STICK_RADIUS)
   T.set(C.cyan, s and 0.7 or 0.35); lg.setLineWidth(4); lg.circle("line", bx, by, Touch.STICK_RADIUS)
   local kx, ky = bx + (s and s.dx or 0) * Touch.STICK_RADIUS, by + (s and s.dy or 0) * Touch.STICK_RADIUS
-  T.set(C.cyan, s and 0.85 or 0.4); lg.circle("fill", kx, ky, 34)
+  T.set(C.cyan, s and 0.85 or 0.4); lg.circle("fill", kx, ky, 42)
   if not s then
-    lg.setFont(T.font(14)); T.set(C.cyanLight, 0.6); lg.printf("MOVE", bx - 60, by - 8, 120, "center")
+    lg.setFont(T.font(18)); T.set(C.cyanLight, 0.7); lg.printf("MOVE", bx - 60, by - 10, 120, "center")
   end
-  for _, b in ipairs(Touch.BUTTONS) do
+  for _, b0 in ipairs(Touch.BUTTONS) do
+    local b = { id = b0.id, label = b0.label, x = b0.x + Layout.RX, y = b0.y, r = b0.r }
     local on = self:isHeld(b.id)
     T.set(on and C.cyan or C.space, on and 0.85 or 0.55); lg.circle("fill", b.x, b.y, b.r)
     T.set(b.id == "use" and C.caution or C.cyan, 0.9); lg.circle("line", b.x, b.y, b.r)
-    lg.setFont(T.font(b.r > 50 and 22 or 14)); T.set(C.white, 0.95)
-    lg.printf(b.label, b.x - b.r, b.y - (b.r > 50 and 13 or 8), b.r * 2, "center")
+    lg.setFont(T.font(b.r > 70 and 32 or 21)); T.set(C.white, 0.95)
+    lg.printf(b.label, b.x - b.r, b.y - (b.r > 70 and 18 or 12), b.r * 2, "center")
   end
   lg.setLineWidth(1)
   lg.pop()

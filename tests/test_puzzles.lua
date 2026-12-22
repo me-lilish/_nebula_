@@ -14,9 +14,10 @@ local function new(id, opts) return Base.create(PM.REGISTRY[id], opts) end
 local function run(p, seconds) for _ = 1, math.floor(seconds / 0.05 + 0.5) do p:update(0.05) end end
 
 local ALL = { "sheep", "oven", "scrub", "brush", "hepa", "pipes", "valves", "seedtray", "spectrum",
-  "compost", "salvage", "chemmix", "gasmix", "breaker", "oscillo", "excavate", "armor" }
+  "compost", "salvage", "chemmix", "gasmix", "breaker", "oscillo", "excavate", "armor",
+  "photo", "ice", "dome", "scrap", "rocks", "panels" }
 
-test("all 17 mini-games are registered and can be solved", function()
+test("all 23 mini-games are registered and can be solved", function()
   for _, id in ipairs(ALL) do
     assert(PM.REGISTRY[id], "missing puzzle " .. id)
     for seed = 1, 5 do
@@ -39,11 +40,53 @@ test("timed puzzles are lost when the timer runs out", function()
   end
 end)
 
-test("sheep: counting at the fence works, mistimed clicks lose focus", function()
-  local p = new("sheep")
-  p.sheep = { { x = p.FENCE_X } }; eq(p:count(), true); eq(p.counted, 1)
-  for _ = 1, p.MAX_MISSES do p:count() end
+test("sheep: tap to jump over a fence = 1 hour; no jump = bump; 3 bumps = woke up", function()
+  local function run(p, seconds, tapAt)
+    local t = 0
+    while t < seconds do
+      if tapAt and t >= tapAt and not p._tapped then p:mousepressed(0, 0); p._tapped = true end
+      p:update(1 / 60); t = t + 1 / 60
+    end
+  end
+  -- a well-timed jump clears the fence
+  local p = new("sheep"); p.spawn = 99
+  p.fences = { { x = p.SHEEP_X + 200 } }
+  run(p, 1.6, 0.3)
+  eq(p.counted, 1, "jumped the fence"); eq(p.misses, 0)
+  -- no jump: the sheep bumps the fence, and that fence never counts
+  p = new("sheep"); p.spawn = 99
+  p.fences = { { x = p.SHEEP_X + 200 } }
+  run(p, 1.6)
+  eq(p.counted, 0); eq(p.misses, 1)
+  -- three bumps: Vulcan wakes up (try again)
+  for _ = 1, 2 do p.fences[#p.fences + 1] = { x = p.SHEEP_X + 200 }; run(p, 1.6) end
   eq(p.state, "lost")
+end)
+
+test("sheep: taps in the air are kept for the landing; it cannot double-jump", function()
+  local p = new("sheep"); p.spawn = 99
+  eq(p:jump(), true)
+  for _ = 1, 10 do p:update(1 / 60) end
+  eq(p:jump(), false, "no jump in the air")
+  local h = p.h
+  -- fall until just before landing, tap, then it jumps again by itself on landing
+  while p.h > 0 and p.vy > -p.JUMP_V + 80 do p:update(1 / 60) end
+  p:jump()
+  for _ = 1, 20 do p:update(1 / 60) end
+  eq(p.jumps, 2, "the buffered tap jumped on landing")
+  eq(h > 0, true)
+end)
+
+test("sheep: 8 cleared fences = 8 hours of sleep (win)", function()
+  local p = new("sheep")
+  local t = 0
+  -- a bot that taps when a fence is close (like a player following JUMP!)
+  while p.state == "play" and t < 60 do
+    local f = p:nextFence()
+    if f and f.x - p.SHEEP_X < 120 then p:keypressed("space") end
+    p:update(1 / 60); t = t + 1 / 60
+  end
+  eq(p.state, "won"); eq(p.counted, p.GOAL)
 end)
 
 test("oven: too early is frozen, too late is burnt, green is perfect", function()
@@ -62,7 +105,7 @@ test("scrub + brush: wiping where the mouse is cleans only there", function()
   b:mousepressed(-500, -500); run(b, 2); eq(b:left(), #b.clumps, "brushing thin air does nothing")
 end)
 
-test("hepa: the steps must happen in order and a misaligned lock is a mistake", function()
+test("hepa: the steps happen in order and BOTH clamps lock the filter", function()
   local p = new("hepa")
   p:mousepressed(p.SHELF.x + 20, p.SHELF.y + 20); p:mousereleased(p.HOUSING.x + 20, p.HOUSING.y + 20)
   eq(p.step, "pull", "cannot insert before pulling the old filter")
@@ -71,9 +114,12 @@ test("hepa: the steps must happen in order and a misaligned lock is a mistake", 
   for _, d in ipairs(p.dust) do p:mousepressed(d.x, d.y) end
   eq(p.step, "insert")
   p:mousepressed(p.SHELF.x + 20, p.SHELF.y + 20); p:mousereleased(p.HOUSING.x + 20, p.HOUSING.y + 20)
-  eq(p.step, "align")
-  p.angle = 90; p:lock(); eq(p.mistakes, 1)
-  p.angle = 5; p:lock(); eq(p.state, "won", "5 degrees off is close enough")
+  eq(p.step, "lock")
+  local function click(c) p:mousepressed(c.x + c.w / 2, c.y + c.h / 2); p:mousereleased(c.x, c.y) end
+  click(p.CLAMPS[1]); run(p, 2)
+  eq(p.state, "play", "one clamp is not enough"); eq(p:clampsClosed(), 1)
+  click(p.CLAMPS[1]); eq(p:clampsClosed(), 1, "clicking a closed clamp never opens it")
+  click(p.CLAMPS[2]); run(p, p.LOCK_TIME + 0.1); eq(p.state, "won")
 end)
 
 test("pipes: every generated level is solvable and turning a tile rotates it", function()
@@ -103,8 +149,15 @@ end)
 
 test("spectrum + gasmix + oscillo: matching must be held, not just touched", function()
   local p = new("spectrum"); p.red.value, p.blue.value = p.target[1], p.target[2]
-  p:update(0.5); eq(p.state, "play"); run(p, 1.2); eq(p.state, "won")
-  local g = new("gasmix"); g.o2.value, g.n2.value = 0.5, 0.5; run(g, 3); eq(g.state, "play")
+  p:update(0.5); eq(p.state, "play"); run(p, p.HOLD); eq(p.state, "won")
+  -- oxygen: breaths only count in the green zone, and + / - get you there
+  local g = new("gasmix"); g.o2 = 35; run(g, 1); eq(g.breaths, 0); eq(g.state, "play")
+  local guard = 0
+  while g.state == "play" and guard < 2000 do
+    if g.o2 < g.LO + 1 then g:mousepressed(g.PLUS.x + 5, g.PLUS.y + 5) elseif g.o2 > g.HI then g:mousepressed(g.MINUS.x + 5, g.MINUS.y + 5) end
+    g:update(0.05); guard = guard + 1
+  end
+  eq(g.state, "won"); eq(g.breaths, g.GOAL)
   local o = new("oscillo"); o.amp.value, o.freq.value = o.target[1], o.target[2]; run(o, 2); eq(o.state, "won")
 end)
 
@@ -136,21 +189,55 @@ test("salvage, chemmix, breaker: mistakes count up to a loss", function()
   eq(s.state, "lost")
   local c = new("chemmix")
   local wrong = c.sequence[1] == "B" and "Y" or "B"
-  for _ = 1, 3 do c:load(wrong) end
-  eq(c.state, "lost")
+  for _ = 1, c.MAX_MISTAKES - 1 do c:load(wrong) end
+  eq(c.state, "play"); c:load(wrong); eq(c.state, "lost")
   local b = new("breaker")
   local h = b.hazards[1]
   eq(b:pathHitsHazard({ { h.x - 10, h.y + 10 }, { h.x + h.w + 10, h.y + 10 } }), true)
   eq(b:pathHitsHazard({ { h.x - 10, h.y - 30 }, { h.x + h.w + 10, h.y - 30 } }), false)
 end)
 
-test("excavate: dumping off the chute spills; armor strikes cost hull", function()
+test("excavate: the claw goes where you click, scoops there and dumps in the chute", function()
   local d = new("excavate")
-  d.clawX = 300; d:act(); eq(d.full, true); d.drop = nil
-  d.clawX = 800; d:act(); eq(d.full, false); eq(d.units, 0)
+  d:mousepressed(320, 480) -- near the first pile, far from the claw (x = 600)
+  eq(d.full, false, "nothing is scooped before the claw arrives")
+  run(d, 1)
+  eq(d.full, true); eq(d.mounds[1].units, 2)
+  d:mousepressed(500, 480); run(d, 1)
+  eq(d.full, true, "clicking elsewhere never spills the load"); eq(d.units, 0); eq(d.nudge ~= nil, true)
+  d:mousepressed(900, 400); run(d, 0.2)
+  d:mousepressed(480, 480) -- clicked early: kept until the dump is done
+  run(d, 2)
+  eq(d.units, 1); eq(d.full, true); eq(d.mounds[2].units, 2)
+end)
+
+test("armor: a plate only locks on a red target; ignored targets cost hull", function()
   local a = new("armor", { timeLimit = 200 })
-  run(a, 60)
-  eq(a.state, "lost")
+  local function plateOn(i)
+    local s = a.sections[i]
+    a:mousepressed(a.TRAY.x + 50, a.TRAY.y + 80); a:mousemoved(s.x + 20, s.y + 20); a:mousereleased(s.x + 20, s.y + 20)
+  end
+  for i = 1, 9 do plateOn(i) end
+  eq(a:platedCount(), 0, "no target yet: nothing can be plated")
+  run(a, 1.2)
+  eq(a.strikes[1] ~= nil, true, "the crew is targeted first"); eq(a:targets(), 1)
+  plateOn(5); eq(a:platedCount(), 0, "not the target")
+  plateOn(1); eq(a.sections[1].plated, true)
+  -- following the targets wins
+  local t = 0
+  while a.state == "play" and t < 100 do
+    for i = 1, 9 do if a.strikes[i] then plateOn(i) end end
+    a:update(1 / 60); t = t + 1 / 60
+  end
+  eq(a.state, "won"); eq(a.hits, 0)
+  local lazy = new("armor", { timeLimit = 200 })
+  run(lazy, 60); eq(lazy.state, "lost")
+end)
+
+test("valves: a tank that is a little too full drains back into the green", function()
+  local v = new("valves")
+  v.level = { 112, 100 }; run(v, 4)
+  eq(v.state, "won")
 end)
 
 test("PuzzleManager pauses on a puzzle and reports the result", function()
@@ -206,7 +293,7 @@ test("every puzzle station in the room uses a registered mini-game", function()
   for _, m in ipairs(r.machines) do
     if m.puzzle then n = n + 1; assert(PM.REGISTRY[m.puzzle], m.id .. " -> " .. m.puzzle) end
   end
-  eq(n, 17)
+  eq(n, 23)
 end)
 
 T.finish()

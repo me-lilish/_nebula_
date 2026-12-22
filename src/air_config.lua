@@ -73,7 +73,9 @@ config.CO2_SCORE_WEIGHT = 60.0  -- points lost per 1% CO2 above 0.04%
 -- [REAL-WORLD RELATIONSHIP] Breathing uses oxygen and adds carbon dioxide.
 -- [GAME RULE] Sped up so the player must act every minute or so
 -- (1 real minute = 1 game hour).
-config.ASTRONAUT_O2_USE_PER_SEC   = 0.02  -- 21% -> 18% in 150 s if ignored
-config.ASTRONAUT_CO2_MAKE_PER_SEC = 0.004 -- 0.04% -> 1.0% in 240 s if ignored
+-- [BALANCE] halved from 0.02 / 0.004: with every system unlocked the oxygen
+-- warning came every ~25 s, so the child never got to do the level's tasks
+config.ASTRONAUT_O2_USE_PER_SEC   = 0.004  -- [BALANCE] one Oxygen Generator run a day is enough
+config.ASTRONAUT_CO2_MAKE_PER_SEC = 0.0008 -- [BALANCE] one CO2 Scrubber run a day is enough
 
 return config

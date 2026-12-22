@@ -11,8 +11,8 @@ local P = {}
 ------------------------------------------------------------------------------
 local Brush = Base.extend({
   system = "DUST SYSTEM - SUIT", title = "Static Brush-Off",
-  hint = "Hold the mouse button and sweep the magnetic brush over every dust clump!",
-  timeLimit = 25, RADIUS = 52,
+  hint = "Rub the magnetic brush over every dust clump!",
+  timeLimit = 60, RADIUS = 66,
   SPOTS = { { 520, 250 }, { 600, 230 }, { 470, 330 }, { 650, 330 }, { 560, 380 }, { 500, 450 },
     { 620, 450 }, { 470, 530 }, { 640, 530 } },
 })
@@ -73,130 +73,163 @@ end
 -- HEPA Cartridge Alignment
 ------------------------------------------------------------------------------
 local Hepa = Base.extend({
-  system = "DUST SYSTEM - AIR FILTER", title = "HEPA Cartridge Alignment",
-  timeLimit = 45, MAX_MISTAKES = 3, TOLERANCE = 10,
-  HOUSING = { x = 300, y = 200, w = 260, h = 330 },
-  BIN = { x = 820, y = 420, w = 200, h = 140 },
-  SHELF = { x = 820, y = 180, w = 200, h = 200 },
-  ROT_LEFT = { x = 300, y = 545, w = 70, h = 44 }, ROT_RIGHT = { x = 490, y = 545, w = 70, h = 44 },
-  LOCK = { x = 380, y = 545, w = 100, h = 44 },
+  system = "DUST SYSTEM - AIR FILTER", title = "Change the Dust Filter",
+  LOCK_TIME = 0.8,
+  HOUSING = { x = 290, y = 180, w = 270, h = 340 },
+  BIN = { x = 830, y = 400, w = 220, h = 160 },
+  SHELF = { x = 830, y = 170, w = 220, h = 190 },
+  -- the two clamps that hold the filter: click to close each one
+  CLAMPS = { { x = 330, y = 190, w = 190, h = 74 }, { x = 330, y = 446, w = 190, h = 74 } },
+  PAD = { x = 690, y = 340 }, -- the big padlock
 })
 P.hepa = Hepa
 
 local HINTS = {
-  pull = "1. Drag the clogged filter out of the housing into the bin.",
-  clear = "2. Click the dust left in the intake to clear it.",
-  insert = "3. Drag the fresh HEPA filter from the shelf into the housing.",
-  align = "4. Rotate until the blue marks line up, then press LOCK.",
+  pull = "1. Drag the dirty filter out and drop it in the BIN.",
+  clear = "2. Click the dust that is left inside.",
+  insert = "3. Drag the clean, new filter into the empty box.",
+  lock = "4. The filter is loose! Click the two yellow CLAMPS to lock it.",
 }
 
 function Hepa:setup()
-  self.step = "pull"
-  self.hint = HINTS.pull
-  self.held = nil
-  self.dust = {}
-  for i = 1, 4 do self.dust[i] = { x = 360 + (i % 2) * 120, y = 260 + i * 50, on = true } end
-  self.angle = 60 + self:rand() * 240 -- degrees off the groove
+  self.held, self.dust = nil, {}
+  for i = 1, 4 do self.dust[i] = { x = 370 + (i % 2) * 110, y = 235 + i * 50, on = true } end
+  self.closed = { false, false } -- the clamps
+  self.swing = { 0, 0 }          -- 0 = open, 1 = shut (animation)
+  self.lockTime = nil
+  self:_go("pull")
 end
 function Hepa:_go(step) self.step = step; self.hint = HINTS[step] end
 function Hepa:progress()
-  local order = { pull = 0, clear = 0.25, insert = 0.5, align = 0.75 }
-  return self.state == "won" and 1 or order[self.step]
+  if self.state == "won" then return 1 end
+  if self.step == "lock" then return 0.7 + 0.15 * self:clampsClosed() end
+  return ({ pull = 0, clear = 0.25, insert = 0.5 })[self.step]
 end
-function Hepa:misaligned() local a = self.angle % 360; return math.min(a, 360 - a) end
+function Hepa:clampsClosed() return (self.closed[1] and 1 or 0) + (self.closed[2] and 1 or 0) end
+
+function Hepa:update(dt)
+  if not self:tick(dt) then return end
+  for i = 1, 2 do if self.closed[i] then self.swing[i] = math.min(1, self.swing[i] + dt * 5) end end
+  if self.lockTime then
+    self.lockTime = self.lockTime + dt
+    if self.lockTime >= self.LOCK_TIME then self:win("Click! The new filter is locked in. Fresh, dust-free air!") end
+  end
+end
+
+-- a click with a little extra room around the target (small hands)
+local function hit(x, y, r, pad) return x >= r.x - pad and x <= r.x + r.w + pad and y >= r.y - pad and y <= r.y + r.h + pad end
+
+function Hepa:closeClamp(i)
+  if self.step ~= "lock" or self.closed[i] then return end
+  self.closed[i] = true
+  if self:clampsClosed() == 2 then self.lockTime = 0 end
+end
 
 function Hepa:mousepressed(x, y)
   Base.mousepressed(self, x, y)
-  if self.step == "pull" and Base.inside(x, y, self.HOUSING) then self.held = "dirty"
+  if self.step == "pull" and hit(x, y, self.HOUSING, 20) then self.held = "dirty"
   elseif self.step == "clear" then
-    for _, d in ipairs(self.dust) do
-      if d.on and Base.dist(x, y, d.x, d.y) < 40 then d.on = false end
-    end
     local left = 0
-    for _, d in ipairs(self.dust) do if d.on then left = left + 1 end end
+    for _, d in ipairs(self.dust) do
+      if d.on and Base.dist(x, y, d.x, d.y) < 50 then d.on = false end
+      if d.on then left = left + 1 end
+    end
     if left == 0 then self:_go("insert") end
-  elseif self.step == "insert" and Base.inside(x, y, self.SHELF) then self.held = "clean"
-  elseif self.step == "align" then
-    if Base.inside(x, y, self.ROT_LEFT) then self:rotate(-15)
-    elseif Base.inside(x, y, self.ROT_RIGHT) then self:rotate(15)
-    elseif Base.inside(x, y, self.LOCK) then self:lock() end
+  elseif self.step == "insert" and hit(x, y, self.SHELF, 20) then self.held = "clean"
+  elseif self.step == "lock" then
+    for i, c in ipairs(self.CLAMPS) do if hit(x, y, c, 26) then self:closeClamp(i) return end end
   end
 end
 
 function Hepa:mousereleased(x, y)
   Base.mousereleased(self, x, y)
-  if self.held == "dirty" and Base.inside(x, y, self.BIN) then self:_go("clear")
-  elseif self.held == "clean" and Base.inside(x, y, self.HOUSING) then self:_go("align") end
+  if self.held == "dirty" and hit(x, y, self.BIN, 60) then self:_go("clear")
+  elseif self.held == "clean" and hit(x, y, self.HOUSING, 60) then self:_go("lock") end
   self.held = nil
 end
-
 function Hepa:keypressed(k)
-  if self.step ~= "align" then return end
-  if k == "left" or k == "a" then self:rotate(-15)
-  elseif k == "right" or k == "d" then self:rotate(15)
-  elseif k == "space" or k == "return" then self:lock() end
-end
-
-function Hepa:rotate(deg) self.angle = (self.angle + deg) % 360 end
-
-function Hepa:lock()
-  if self:misaligned() <= self.TOLERANCE then
-    self:win("Click! The new HEPA filter is locked in. Fresh, dust-free air!")
-  else
-    self.mistakes = self.mistakes + 1
-    if self.mistakes >= self.MAX_MISTAKES then self:lose("The filter jammed in the grooves. Try again!") end
-  end
+  if self.step == "lock" and (k == "space" or k == "return") then self:closeClamp(self.closed[1] and 2 or 1) end
 end
 
 function Hepa:solve()
   self:mousepressed(self.HOUSING.x + 50, self.HOUSING.y + 50); self:mousereleased(self.BIN.x + 50, self.BIN.y + 50)
   for _, d in ipairs(self.dust) do self:mousepressed(d.x, d.y) end
   self:mousepressed(self.SHELF.x + 50, self.SHELF.y + 50); self:mousereleased(self.HOUSING.x + 50, self.HOUSING.y + 50)
-  self.angle = 0; self:lock()
+  self:closeClamp(1); self:closeClamp(2)
+  self:update(self.LOCK_TIME + 0.01)
 end
 
 function Hepa:draw(t)
   local T = require("src.ui.theme")
   local C, lg = T.C, love.graphics
-  local h = self.HOUSING
-  Base.sprite("filter_housing", h.x + h.w / 2, h.y + h.h / 2, h.w + 40)
-  -- what is inside the housing
-  if self.step == "pull" and self.held ~= "dirty" then Base.sprite("hepa_dirty", h.x + h.w / 2 + 20, h.y + h.h / 2, 150) end
+  local h, b, s = self.HOUSING, self.BIN, self.SHELF
+  local cx, cy = h.x + h.w / 2, h.y + h.h / 2
+  local playing = self.state == "play"
+  -- a glowing frame around the next place to click or drop
+  local function glow(r)
+    if not playing then return end
+    T.set(C.caution, 0.55 + 0.45 * math.sin(t * 6)); lg.setLineWidth(6)
+    lg.rectangle("line", r.x - 10, r.y - 10, r.w + 20, r.h + 20, 16, 16); lg.setLineWidth(1)
+  end
+  local function arrow(x, y)
+    local bob = math.sin(t * 7) * 8
+    T.set(C.caution); lg.polygon("fill", x + bob, y, x - 34 + bob, y - 22, x - 34 + bob, y + 22)
+    T.set(C.ink); lg.setLineWidth(3); lg.polygon("line", x + bob, y, x - 34 + bob, y - 22, x - 34 + bob, y + 22); lg.setLineWidth(1)
+  end
+  Base.sprite("filter_housing", cx, cy, h.w + 50)
+  if self.step == "pull" and self.held ~= "dirty" then Base.sprite("hepa_dirty", cx + 20, cy, 155) end
   if self.step == "clear" then
-    for _, d in ipairs(self.dust) do if d.on then Base.sprite("dust_clump", d.x, d.y, 70, t) end end
+    for _, d in ipairs(self.dust) do if d.on then Base.sprite("dust_clump", d.x, d.y, 78 + 6 * math.sin(t * 6), t) end end
   end
-  if self.step == "align" or self.state == "won" then
-    local a = math.rad(self.angle)
-    local cx, cy = h.x + h.w / 2 + 20, h.y + h.h / 2
-    Base.sprite("hepa_clean", cx, cy, 150)
-    -- alignment marks: groove (fixed) and notch (rotates)
-    lg.setLineWidth(6)
-    T.set(C.ink); lg.circle("line", cx, cy - 150, 16)
-    T.set(C.cyan); lg.line(cx, cy - 172, cx, cy - 128)
-    local nx, ny = cx + math.sin(a) * 120, cy - math.cos(a) * 120
-    T.set(self:misaligned() <= self.TOLERANCE and C.good or C.caution); lg.circle("fill", nx, ny, 12)
-    lg.setLineWidth(1)
-    Base.button("<", self.ROT_LEFT.x, self.ROT_LEFT.y, self.ROT_LEFT.w, self.ROT_LEFT.h, C.cyan)
-    Base.button("LOCK", self.LOCK.x, self.LOCK.y, self.LOCK.w, self.LOCK.h, C.good)
-    Base.button(">", self.ROT_RIGHT.x, self.ROT_RIGHT.y, self.ROT_RIGHT.w, self.ROT_RIGHT.h, C.cyan)
+  -- shelf and bin
+  T.box(s.x, s.y, s.w, s.h, T.hex("#2D3B6E"), 14, 3)
+  Base.text("NEW FILTER", s.x, s.y + 8, s.w, 18, C.cyanLight)
+  if self.step ~= "lock" and self.held ~= "clean" and playing then Base.sprite("hepa_clean", s.x + s.w / 2, s.y + 112, 110) end
+  T.box(b.x, b.y, b.w, b.h, C.metalDark, 14, 3)
+  local barrel = require("src.assets").image("assets/props/biohazard.png") -- the team's waste barrels
+  if barrel then
+    local k = math.min((b.w - 24) / barrel:getWidth(), (b.h - 44) / barrel:getHeight())
+    lg.setColor(1, 1, 1); lg.draw(barrel, b.x + b.w / 2 - barrel:getWidth() * k / 2, b.y + 8, 0, k, k)
   end
-  -- bin and shelf
-  local b, s = self.BIN, self.SHELF
-  T.box(b.x, b.y + 30, b.w, b.h - 30, C.metalDark, 10, 3)
-  Base.text("USED FILTER BIN", b.x, b.y + b.h + 6, b.w, 13, C.metalShade)
-  T.box(s.x, s.y + s.h - 20, s.w, 20, C.metal, 6, 3)
-  Base.text("FRESH FILTER", s.x, s.y + s.h + 6, s.w, 13, C.cyanLight)
-  if self.step == "pull" or self.step == "clear" or (self.step == "insert" and self.held ~= "clean") then
-    Base.sprite("hepa_clean", s.x + s.w / 2, s.y + s.h / 2 - 10, 120)
+  if self.step ~= "pull" then Base.sprite("hepa_dirty", b.x + b.w / 2, b.y + 66, 80, 1.2) end
+  Base.text("BIN", b.x, b.y + b.h - 34, b.w, 22, C.white)
+  if self.step == "pull" then glow(self.held and b or h)
+  elseif self.step == "insert" then glow(self.held and h or s) end
+  -- 4: the new filter, two clamps and the padlock
+  if self.step == "lock" or not playing then
+    local loose = self:clampsClosed() < 2 and math.sin(t * 18) * 3 or 0 -- it wobbles until it is locked
+    Base.sprite("hepa_clean", cx + 20 + loose, cy, 155)
+    for i, c in ipairs(self.CLAMPS) do
+      local k = self.swing[i]
+      local shut = self.closed[i]
+      local y = c.y + c.h / 2
+      lg.push()
+      lg.translate(c.x + 20, y); lg.rotate((1 - k) * (i == 1 and -0.95 or 0.42))
+      T.box(-20, -17, c.w, 34, shut and C.good or C.caution, 12, 4)
+      T.set(C.white, 0.4); lg.rectangle("fill", -8, -11, c.w - 24, 6, 3, 3)
+      T.circle(0, 0, 12, C.metal, 3)
+      lg.pop()
+      -- the catch it snaps into
+      T.box(c.x + c.w - 6, y - 24, 26, 48, shut and C.good or C.metalShade, 6, 3)
+      if not shut and playing then
+        arrow(c.x - 26, y)
+        Base.text("CLICK", c.x - 130, y - 13, 70, 20, C.caution)
+      end
+    end
+    -- padlock: open and red, then shut and green
+    local locked = self.lockTime ~= nil or not playing
+    local px, py = self.PAD.x, self.PAD.y
+    local drop = locked and math.min(1, (self.lockTime or 1) * 5) or 0
+    local col = locked and C.good or C.critical
+    T.set(col, 0.14 + 0.06 * math.sin(t * 6)); lg.circle("fill", px, py, 104)
+    lg.setLineWidth(20); T.set(C.ink); lg.arc("line", "open", px + 22 * (1 - drop), py - 18 - 26 * (1 - drop), 32, math.pi, 2 * math.pi)
+    lg.setLineWidth(11); T.set(C.metal); lg.arc("line", "open", px + 22 * (1 - drop), py - 18 - 26 * (1 - drop), 32, math.pi, 2 * math.pi); lg.setLineWidth(1)
+    T.box(px - 50, py - 18, 100, 80, col, 14, 5)
+    T.set(C.ink); lg.circle("fill", px, py + 14, 11); lg.rectangle("fill", px - 5, py + 16, 10, 26, 3, 3)
+    T.outlinedText(locked and "LOCKED!" or "NOT LOCKED", px - 120, py + 76, 240, "center", col, C.ink, T.font(28))
+    Base.text(string.format("CLAMPS  %d / 2", self:clampsClosed()), px - 100, py + 114, 200, 18, C.offWhite)
   end
-  if self.step ~= "pull" and self.step ~= "clear" then
-    -- nothing on the shelf any more
-  end
-  if self.step ~= "pull" then Base.sprite("hepa_dirty", b.x + b.w / 2, b.y + 50, 90, 1.2) end
-  if self.held then Base.sprite(self.held == "dirty" and "hepa_dirty" or "hepa_clean", self.mx, self.my, 140) end
-  for i = 1, self.MAX_MISTAKES do
-    T.circle(Base.AX + 620 + i * 30, Base.AY + 10, 10, i <= self.MAX_MISTAKES - self.mistakes and C.caution or C.metalDark, 2)
-  end
+  if self.held then Base.sprite(self.held == "dirty" and "hepa_dirty" or "hepa_clean", self.mx, self.my, 150) end
 end
 
 return P

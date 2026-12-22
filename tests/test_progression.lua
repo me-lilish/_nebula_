@@ -54,7 +54,7 @@ test("locked rooms: Vulcan cannot walk in and machines refuse", function()
   local m = r:machineById("oxygen")
   r.vulcan.x, r.vulcan.y = m.x + m.w / 2, m.y + m.h + 30
   r:clickStation(m)
-  eq(r.message, "Locked! This opens at Level 6.")
+  eq(r.message, "Locked! This opens on Day 6.")
 end)
 
 test("Mission Control keeps locked systems safe", function()
@@ -66,61 +66,55 @@ test("Mission Control keeps locked systems safe", function()
   eq(r.ls.radiation.phase, "clear")
 end)
 
-test("full play-through: every level unlocks and the mission is completed", function()
+test("full play-through: every day has its routine and lesson, and the mission is completed", function()
   local r = newCampaign()
-  -- 1 HUMAN
-  eq(use(r, "foodstation"), "Yum! Vulcan ate a warm meal.")
-  use(r, "toilet"); use(r, "sleep")
-  eq(r.mission.level, 2); eq(r:isRoomLocked("airlock"), false)
-  assert(r.unlockCard and r.unlockCard.level.id == "dust", "unlock card shown")
-  eq(objective(r), "outside")
-  -- 2 DUST: walk out through the outer door, come back, brush, walk in
-  local d = Map.outerDoor
-  r.vulcan.x, r.vulcan.y = d.x + d.w + 30, d.y + d.h / 2
-  walk(r, "left", 60)
-  eq(r.outside, true); eq(objective(r), "dustoff")
-  assert(r.dust.suitDust > 0, "dusty suit")
-  walk(r, "right", 60)
-  eq(r.outside, false)
-  use(r, "dustoff"); eq(r.dust.suitDust, 0)
-  r.vulcan.x, r.vulcan.y = Room.ENTRANCE_X - 60, (Map.ENTRANCE_Y1 + Map.ENTRANCE_Y2) / 2
-  walk(r, "right", 30)
-  eq(r.dust.cabinDust, 0); eq(objective(r), "trace")
-  eq(use(r, "trace"), "Fresh HEPA filter locked in - the cabin air is clean!")
-  eq(r.mission.level, 3)
-  -- 3 WATER
-  eq(use(r, "water"), "Three steps complete: clean water is ready!")
-  eq(use(r, "valves"), "Tanks balanced: 20 litres sent to the Oxygen Generator line.")
-  eq(r.mission.level, 4)
-  -- 4 FOOD: tune the lights, then the first crops are ripe
-  eq(use(r, "growlight"), "Perfect light recipe: the plants shot up!")
-  eq(use(r, "greenhouse"), "Harvest time! Crops and plant scraps collected.")
-  eq(use(r, "foodstorage"), "Crops packed into the Food Cooler.")
-  eq(r.mission.level, 5)
-  -- 5 WASTE
-  eq(use(r, "compost"), "Plant scraps turned into fertilizer for the garden.")
-  eq(use(r, "recycle"), "Recycled 3 broken parts into spares for repairs!")
-  eq(r.mission.level, 6)
-  -- 6 AIR
-  eq(use(r, "oxygen"), "Great! Fresh oxygen is flowing.")
-  eq(use(r, "co2"), "Nice! The CO₂ Scrubber caught used-up air.")
-  eq(use(r, "recycler"), "The CO₂ Recycler turned waste gas into water.")
-  eq(r.mission.level, 7)
-  -- 7 POWER (aim the panels by day)
-  use(r, "battery")
-  while not r.ls:isSunUp() do r:update(0.5) end
-  eq(use(r, "solar"), "Panels now point at the Sun. More power!")
-  eq(r.mission.level, 8)
+  local seen, meals, lastHour = {}, {}, nil
+  local guard = 0
+  local function goOut()
+    local d = Map.outerDoor
+    r.vulcan.x, r.vulcan.y = d.x + d.w + 30, d.y + d.h / 2
+    walk(r, "left", 60)
+  end
+  local fixes = 0
+  while r.mission.level < 8 do
+    guard = guard + 1; assert(guard < 300, "stuck on " .. tostring(objective(r)) .. ": " .. tostring(r.message))
+    local o = r.mission:objective()
+    local level, h = r.mission.level, r:dayHour()
+    eq(r.ls.missionFailed, false)
+    if r.clockWaits then -- a problem came first: the guide names the machine that fixes it
+      assert(r.guide.station, "the clock waits for nothing")
+      fixes = fixes + 1; use(r, r.guide.station); r:update(0.02)
+    else
+      -- no task is ever offered long before its time (breakfast: from waking up)
+      local early = o.time == 7 and 1.1 or 0.3
+      if o.time and h < o.time - early then error(string.format("day %d: %s offered at %.1f, planned %.1f (guide: %s)", level, o.id, h, o.time, r.guide.text)) end
+      if o.station == "foodstation" then meals[level] = (meals[level] or 0) + 1 end
+      seen[o.id] = true
+      if o.id == "outside" then
+        goOut(); eq(r.outside, true); assert(r.dust.suitDust > 0, "dusty suit")
+      elseif o.id == "entrance" then
+        eq(r.dust.suitDust, 0)
+        r.vulcan.x, r.vulcan.y = Room.ENTRANCE_X - 60, (Map.ENTRANCE_Y1 + Map.ENTRANCE_Y2) / 2
+        walk(r, "right", 30); eq(r.dust.cabinDust, 0)
+      else use(r, o.station); r:update(0.02) end
+      if objective(r) == o.id and r.mission.level == level then error(o.id .. " did not finish: " .. tostring(r.message)) end
+    end
+  end
+  assert(fixes <= 6, "too many problems in a week: " .. fixes)
+  for lv = 1, 7 do eq(meals[lv], 2, "breakfast and dinner on day " .. lv) end
+  for _, id in ipairs({ "vitals", "photo", "trace", "water", "valves", "ice", "growlight", "greenhouse", "foodstorage", "dome",
+    "compost", "recycle", "scrap", "oxygen", "co2", "recycler", "rocks", "battery", "solar", "panels" }) do
+    assert(seen[id], "never asked for " .. id)
+  end
   -- 8 RADIATION: a storm warning starts right away
   eq(r.ls.radiation.phase, "warning")
   for _ = 1, 3 do use(r, "regolith"); use(r, "shield") end
   eq(r.ls.radiation:deployedUnits(), 9)
   r:update(0.1)
   eq(objective(r), "survive")
-  local guard = 0
+  guard = 0
   while not r.missionComplete and guard < 6000 do r:update(0.1); guard = guard + 1 end
-  eq(r.missionComplete, true)
-  eq(r.ls.missionFailed, false)
+  eq(r.missionComplete, true); eq(r.ls.missionFailed, false)
 end)
 
 test("layout: furniture stays inside its room and off the doorways", function()

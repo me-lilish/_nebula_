@@ -33,6 +33,7 @@ function HumanSystem:reset()
   self.timeSinceMeal = math.huge -- for "you just ate"
   self.bladder = 0               -- urine waiting for the Toilet (water units)
   self.elapsed = 0
+  self.timeAwake = 0             -- since the last sleep (for the energy bar)
   -- Sleep over the last game day: one bucket per real minute.
   self.sleepBuckets = {}
   self.bucketCount = math.floor(c.SLEEP_WINDOW_SEC / c.SLEEP_BUCKET_SEC + 0.5)
@@ -115,6 +116,8 @@ function HumanSystem:update(dt, externalLossPerSec)
   self.timeSinceFood = self.timeSinceFood + dt
   self.timeSinceToilet = self.timeSinceToilet + dt
   self.timeSinceMeal = self.timeSinceMeal + dt
+
+  self.timeAwake = self.isSleeping and 0 or self.timeAwake + dt
 
   -- Sleep buckets (rolling game day)
   if self.isSleeping then
