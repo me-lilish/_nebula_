@@ -7,7 +7,9 @@ local cache = {}
 
 function Assets.image(path)
   if cache[path] ~= nil then return cache[path] or nil end
-  local ok, img = pcall(love.graphics.newImage, path)
+  -- look first: in the browser version, opening a missing file stops the game
+  local ok, img = false, nil
+  if love.filesystem.getInfo(path) then ok, img = pcall(love.graphics.newImage, path) end
   if not ok then
     local f = io.open(path, "rb")
     if f then
