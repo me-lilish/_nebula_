@@ -15,6 +15,7 @@ A space-station game for children, made for **NASA Space Apps Challenge 2026** (
 - A realistic astronaut's day: meals, a lesson, free time and bed at set times, with surprise repairs
 - 20 stations, 17 station mini-games and 6 outdoor jobs on the Moon
 - Low-gravity jumps, 12 Moon rocks to find, 8 stickers and endless free play after Day 8
+- Original music for every place and mood, and a sound for every action
 - English and **Arabic** (right-to-left layout), English read-aloud for young players
 - Saves progress, works on phones and tablets (big touch targets)
 - Built with **LÖVE (Lua)** for Windows, Android and iOS, plus a web build that runs in the browser
